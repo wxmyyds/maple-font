@@ -166,8 +166,6 @@ def apply_cli_overrides(config: ResolvedConfig, args: argparse.Namespace) -> Non
             "nerd_font.variable requires cjk.variable=true when CJK is enabled"
         )
     if config.cjk.entries and config.cjk_output_format == "variable":
-        if config.cjk.common_options.narrow:
-            raise ValueError("--cjk-narrow is not supported with --cjk-variable")
         if config.cjk.common_options.scale_factor != (1.0, 1.0):
             raise ValueError("--cjk-scale-factor is not supported with --cjk-variable")
         if config.cjk.common_options.scale_punctuation_factor is not None:

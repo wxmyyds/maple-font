@@ -388,12 +388,20 @@ def _merge_cjk_variable_font(
             merged_font, cjk_added_glyphs, cjk_added_codepoints = merge_vf(
                 merged_font, extra
             )
-        _reduce_cjk_variable_widths(merged_font, font_config, cjk_added_glyphs)
+        _reduce_cjk_variable_widths(
+            merged_font,
+            font_config,
+            cjk_added_glyphs,
+            narrow=entry.common_options.narrow,
+        )
         _apply_cjk_variable_features(
             merged_font, entry, font_config, is_italic=is_italic
         )
         _postprocess_cjk_variable_font(
-            merged_font, font_config, is_proportional=is_proportional
+            merged_font,
+            font_config,
+            is_proportional=is_proportional,
+            narrow=entry.common_options.narrow,
         )
         postscript_prefix = _update_cjk_variable_names(
             merged_font, entry, font_config, locale_suffix, is_italic
@@ -429,15 +437,19 @@ def _reduce_cjk_variable_widths(
     merged_font,
     font_config: ResolvedConfig,
     cjk_added_glyphs: list[str],
+    *,
+    narrow: bool = False,
 ) -> None:
+    width_mapping: dict[int, int] = {}
     if font_config.get_width_name():
+        width_mapping[font_config.glyph_width] = font_config.get_target_width()
+    if narrow:
+        width_mapping[2 * font_config.glyph_width] = font_config.glyph_width_cn_narrow
+    if width_mapping:
         reduce_glyph_side_bearings(
             merged_font,
             cjk_added_glyphs,
-            {
-                font_config.glyph_width: font_config.get_target_width(),
-                2 * font_config.glyph_width: 2 * font_config.get_target_width(),
-            },
+            width_mapping,
         )
 
 
@@ -446,10 +458,11 @@ def _postprocess_cjk_variable_font(
     font_config: ResolvedConfig,
     *,
     is_proportional: bool,
+    narrow: bool = False,
 ) -> None:
     recalculate_font_metrics(merged_font)
     merged_font.table("OS/2").xAvgCharWidth = font_config.get_cell_width()
-    if is_proportional:
+    if is_proportional or narrow:
         if "post" in merged_font:
             merged_font.table("post").isFixedPitch = False
         if "OS/2" in merged_font:
