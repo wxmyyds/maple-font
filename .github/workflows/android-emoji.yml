@@ -1,0 +1,80 @@
+name: Android Emoji Bold
+
+on:
+  push:
+    branches: [mobile/android-emoji-700]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.13'
+      - run: uv sync --locked
+      - name: Check Python changes
+        run: |
+          files=(scripts/mobile_emoji.py scripts/tests_e2e/check_mobile_emoji.py)
+          status=0
+          uv run --no-sync ruff format --diff "${files[@]}" || status=1
+          uv run --no-sync ruff check "${files[@]}" || status=1
+          uv run --no-sync ty check "${files[@]}" || status=1
+          exit "$status"
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync python -m unittest discover -s scripts/tests
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OUTPUT: fonts/mobile/Maple-NF-CN-Emoji-Bold.ttf
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.13'
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Fetch pinned emoji font, test data and attribution
+        run: |
+          mkdir -p fonts/mobile
+          curl -fsSL --retry 3 'https://github.com/poppingmoon/twemoji-colr/releases/download/v0.7.0%2B2026.12.03/TwemojiMozilla.ttf' -o fonts/Twemoji.ttf
+          curl -fsSL --retry 3 'https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt' -o fonts/emoji-test.txt
+          curl -fsSL --retry 3 'https://raw.githubusercontent.com/poppingmoon/twemoji-colr/556bfbaa231f184618357c5c29c803d2a5a87c98/LICENSE.md' -o fonts/mobile/Twemoji-LICENSE.md
+          curl -fsSL --retry 3 'https://raw.githubusercontent.com/jdecked/twemoji/b6b55fef1e8636b540a6d016a4729ca8cdf2e60b/LICENSE-GRAPHICS' -o fonts/mobile/CC-BY-4.0.txt
+          sha256sum -c <<'HASHES'
+          e74a3527fede4cb21948db5c36f4faabf98b2102cffe934e7d2b21e5f3b53807  fonts/Twemoji.ttf
+          1d8a944f88d7952f7ef7c5167fef3c67995bcae24543949710231b03a201acda  fonts/emoji-test.txt
+          ea5138a6e364fdade5595653e919d0d64e1a4950fd00b9b259a7d8e58d1b9719  fonts/mobile/Twemoji-LICENSE.md
+          8ae9438818c26e4873b91d8c6ad620526c011e27e125677f13031eda903f007c  fonts/mobile/CC-BY-4.0.txt
+          HASHES
+          cp OFL.txt documentation/android-emoji.md fonts/mobile/
+      - name: Build static Maple NF CN with narrow CJK
+        run: |
+          uv run --no-sync build.py --format ttf --least-styles --cjk cn --cjk-narrow --nf --dry
+          uv run --no-sync build.py --format ttf --least-styles --cjk cn --cjk-narrow --nf
+      - name: Embed color glyphs into the upright 700 face
+        run: |
+          uv run --no-sync python -m scripts.mobile_emoji \
+            fonts/NF-CN/Maple-NF-CN-Bold.ttf fonts/Twemoji.ttf fonts/emoji-test.txt "$OUTPUT"
+      - name: Check shaping, static metrics and color rendering without fallback
+        run: |
+          uv run --no-sync python -m scripts.tests_e2e.check_mobile_emoji "$OUTPUT" fonts/emoji-test.txt
+          sha256sum "$OUTPUT"
+      - name: Upload Android font and notices
+        uses: actions/upload-artifact@v7
+        with:
+          name: Maple-NF-CN-Emoji-Bold
+          path: fonts/mobile/
+          if-no-files-found: error
