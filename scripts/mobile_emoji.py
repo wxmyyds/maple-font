@@ -13,6 +13,7 @@ from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 
 from scripts.font_ops.fonttools import load_font, save_font_atomic
 from scripts.font_ops.names import del_font_name, set_font_name
+from scripts.font_ops.variable import get_unicode_cmap
 from scripts.pipeline.format.cjk.variable import _merge_gsub_table
 
 if TYPE_CHECKING:
@@ -43,7 +44,7 @@ def _copy_colors(font: TTFont, emoji: TTFont) -> dict[str, str]:
         raise ValueError("Emoji glyph order exceeds TrueType limits or collides")
     upem = font.table("head").unitsPerEm
     scale = upem / emoji.table("head").unitsPerEm
-    cell = font.table("hmtx")[font.getBestCmap()[ord("0")]][0]
+    cell = font.table("hmtx")[get_unicode_cmap(font)[ord("0")]][0]
     advance = 2 * cell
     layers = emoji["COLR"].ColorLayers
     glyf = font.table("glyf")
@@ -53,7 +54,8 @@ def _copy_colors(font: TTFont, emoji: TTFont) -> dict[str, str]:
         if glyph.isComposite():
             raise ValueError(f"Unexpected composite Twemoji glyph: {old}")
         glyph.removeHinting()
-        width = advance if emoji["hmtx"][old][0] else 0
+        # Joiners, tags and the combining keycap must not add a cell of their own.
+        width = advance if glyph.numberOfContours else 0
         bearing = 0
         if glyph.numberOfContours:
             glyph.coordinates.scale((scale, scale))
@@ -85,14 +87,14 @@ def _map_characters(
     # color glyph, and VS15 selects Maple's original glyph where available.
     defaults = {seq[0] for seq in sequences if len(seq) == 1}
     variants = {a for seq in sequences for a, b in pairwise(seq) if b == VS_EMOJI}
-    original = font.getBestCmap()
+    original = get_unicode_cmap(font)
     mapping = {}
     options = {}
     uvs = CmapSubtable.newSubtable(14)
     uvs.platformID, uvs.platEncID, uvs.language = 0, 5, 0xFF
     uvs.cmap = {}
     uvs.uvsDict = {VS_EMOJI: [], VS_TEXT: []}
-    for cp, old in sorted(emoji.getBestCmap().items()):
+    for cp, old in sorted(get_unicode_cmap(emoji).items()):
         if cp == VS_EMOJI:
             continue
         color = names[old]
@@ -102,7 +104,9 @@ def _map_characters(
         options[old] = (default,)
         if cp in variants:
             selected = color if old in emoji["COLR"].ColorLayers else default
-            uvs.uvsDict[VS_EMOJI].append((cp, selected if selected != default else None))
+            uvs.uvsDict[VS_EMOJI].append(
+                (cp, selected if selected != default else None)
+            )
             if selected != default:
                 options[old] = (default, selected)
         if text != color and old in emoji["COLR"].ColorLayers:
@@ -130,7 +134,7 @@ def _merge_sequences(
     # of shared symbols inside sequences, without changing plain text digits.
     (lookup,) = emoji["GSUB"].table.LookupList.Lookup
     (subtable,) = lookup.SubTable
-    selector = emoji.getBestCmap()[VS_EMOJI]
+    selector = get_unicode_cmap(emoji)[VS_EMOJI]
     ligatures = {}
     for first, records in subtable.ligatures.items():
         for record in records:

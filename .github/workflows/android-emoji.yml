@@ -28,9 +28,14 @@ jobs:
           uv run --no-sync ruff check "${files[@]}" || status=1
           uv run --no-sync ty check "${files[@]}" || status=1
           exit "$status"
-      - name: Unit tests
+      - name: Run upstream unit tests with the stock default profile
         if: ${{ !cancelled() }}
-        run: uv run --no-sync python -m unittest discover -s scripts/tests
+        run: |
+          # The upstream suite expects the default family, formats and no NF/CJK.
+          # Only this isolated checks job uses defaults; build tests the phone profile.
+          jq 'del(.family_name, .formats, .nerd_font, .cjk)' config.json > "$RUNNER_TEMP/defaults.json"
+          cp "$RUNNER_TEMP/defaults.json" config.json
+          uv run --no-sync python -m unittest discover -s scripts/tests
 
   build:
     runs-on: ubuntu-latest

@@ -5,15 +5,45 @@ from __future__ import annotations
 import logging
 import sys
 from pathlib import Path
+from typing import Protocol, cast
 
-import uharfbuzz as hb
+import uharfbuzz
 from PIL import Image, ImageDraw, ImageFont
 
 from scripts.font_ops.fonttools import load_font
 from scripts.mobile_emoji import FAMILY, emoji_sequences
 
+logger = logging.getLogger(__name__)
 
-def shape(font: hb.Font, text: str) -> list[tuple[int, int]]:
+
+# uharfbuzz exports its Cython extension via import *, without Python stubs.
+class _GlyphInfo(Protocol):
+    codepoint: int
+
+
+class _Position(Protocol):
+    x_advance: int
+
+
+class _Buffer(Protocol):
+    glyph_infos: list[_GlyphInfo]
+    glyph_positions: list[_Position]
+
+    def add_str(self, text: str) -> None: ...
+    def guess_segment_properties(self) -> None: ...
+
+
+class _HarfBuzz(Protocol):
+    def Face(self, data: bytes) -> object: ...
+    def Font(self, face: object) -> object: ...
+    def Buffer(self) -> _Buffer: ...
+    def shape(self, font: object, buffer: _Buffer) -> None: ...
+
+
+hb = cast("_HarfBuzz", uharfbuzz)
+
+
+def shape(font: object, text: str) -> list[tuple[int, int]]:
     buf = hb.Buffer()
     buf.add_str(text)
     buf.guess_segment_properties()
@@ -25,7 +55,7 @@ def shape(font: hb.Font, text: str) -> list[tuple[int, int]]:
 
 
 def check(font_path: Path, data: Path) -> None:
-    hb_font = hb.Font(hb.Face(hb.Blob.from_file_path(str(font_path))))
+    hb_font = hb.Font(hb.Face(font_path.read_bytes()))
     with load_font(font_path) as font:
         assert not {"fvar", "gvar", "avar", "HVAR"}.intersection(font.keys())
         assert font.table("OS/2").usWeightClass == 700
@@ -45,7 +75,7 @@ def check(font_path: Path, data: Path) -> None:
             ((gid, width),) = shape(hb_font, sample)
             assert gid in colors and width == 1200, (sample, gid, width)
             assert font["glyf"][font.getGlyphName(gid)].numberOfContours
-        logging.info(
+        logger.info(
             "Glyphs: %d; color bases: %d", len(font.getGlyphOrder()), len(colors)
         )
     sequences = emoji_sequences(data)
@@ -55,7 +85,7 @@ def check(font_path: Path, data: Path) -> None:
         result = shape(hb_font, text)
         if len(result) != 1 or result[0][0] not in colors or result[0][1] != 1200:
             missing.append((text, result))
-    logging.info(
+    logger.info(
         "Fully qualified emoji: %d/%d", len(sequences) - len(missing), len(sequences)
     )
     assert len(sequences) > 3900 and not missing, missing[:20]
@@ -75,7 +105,10 @@ def preview(path: Path) -> None:
         draw.text((30, 8 + index * 88), text, "#202124", font=font, embedded_color=True)
     # Check the pixels of the smiley, not just the presence of a COLR table.
     area = image.crop((30, 96, 103, 182))
-    assert any(max(rgb) - min(rgb) > 70 for rgb in area.get_flattened_data())
+    assert any(
+        isinstance(rgb, tuple) and max(rgb) - min(rgb) > 70
+        for rgb in area.get_flattened_data()
+    )
     image.save(path.with_name("preview.png"))
 
 
