@@ -13,11 +13,14 @@ from scripts.pipeline.command import announce_build, announce_finish, run_comman
 from scripts.pipeline.compiler import compile_fonts
 from scripts.pipeline.finish import archive_outputs, run_googlefonts_qa
 from scripts.pipeline.format.cjk.output import CJKOutput
+from scripts.pipeline.format.nerd_font.static import NerdFont
+from scripts.pipeline.format.nerd_font.variable import NerdFontVariable
 from scripts.pipeline.format.ttf import Ttf
 from scripts.pipeline.paths import OUT, TEMP, prune_files, require_files
 from scripts.pipeline.selection import OutputPlanner
 from scripts.utils.files import atomic_output, write_json
 from scripts.utils.hashing import hash_file
+from scripts.utils.native import NATIVE_MANIFEST_TTL_SECONDS, load_native_module
 from scripts.utils.process import SynchronousExecutor, create_process_executor
 
 if TYPE_CHECKING:
@@ -126,14 +129,37 @@ def _install_googlefonts_outputs(
             shutil.copy2(staged, temporary)
 
 
+def _output_uses_native(output: Output) -> bool:
+    if isinstance(output, (CJKOutput, NerdFontVariable)):
+        return True
+    if isinstance(output, NerdFont):
+        cfg = getattr(output, "cfg", None)
+        return cfg is None or not cfg.uses_font_patcher()
+    return False
+
+
+def uses_native_accelerator(outputs: list[Output]) -> bool:
+    """Return True when any scheduled output benefits from ``maple_font_native``."""
+    return any(_output_uses_native(output) for output in outputs)
+
+
 def compile_and_postprocess(
     cfg: ResolvedConfig, stale: list[Output], layout: Layout
 ) -> None:
     """Compile and build stale outputs in dependency order, then verify their files."""
+    native_warmed = False
     with create_build_executor(cfg, has_work=bool(stale)) as executor:
         compile_fonts(cfg, stale, executor)
         for group, outputs in groupby(stale, key=attrgetter("group")):
-            group.postprocess_all(list(outputs), layout, executor)
+            group_outputs = list(outputs)
+            if not native_warmed and uses_native_accelerator(group_outputs):
+                load_native_module(
+                    github_mirror=cfg.github_mirror,
+                    allow_download=True,
+                    max_age_seconds=NATIVE_MANIFEST_TTL_SECONDS,
+                )
+                native_warmed = True
+            group.postprocess_all(group_outputs, layout, executor)
     for output in stale:
         require_files(output.files(layout[output.name]), output.name)
 

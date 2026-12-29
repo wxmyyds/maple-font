@@ -57,10 +57,11 @@ Feature generation updates these tracked outputs:
 - `sources/features/cn.fea`
 - `sources/features/regular_cn.fea`
 - `sources/features/italic_cn.fea`
+- `sources/features/metadata.json`
 - `sources/MapleMono-*.ufo/features.fea` (when `--output` is the default `sources/features`, written without the banner; also written by `uv run task.py designspace` from the same generator)
 - `documentation/opentype-features.md`
 - `sources/schema.json` and the feature-freeze section in `config.json`
-- The moving-rule list in `scripts/in_browser.py`
+- The moving-rule list in legacy `scripts/in_browser.py` (no longer used by `website/`)
 
 When deliberately adopting a new Nerd Font upstream release, build a base TTF first and run `uv run task.py nf`. The task checks the upstream release, updates `nerd_font.version` in `config.json`, downloads the matching patcher, and writes the three tracked NF base fonts under `sources/`. Use `uv run task.py nf --no-update` when the configured version is already correct and only the local NF outputs need rebuilding.
 
@@ -126,6 +127,20 @@ For a manual rerun, use **Run workflow**. There is no tag input: it selects the 
 
 Before handing off a release, verify the draft contains the generated release manifest and all base, Nerd Font, and locale archives. If an asset is missing, fix the matrix/build input in `scripts/task/matrix.py` and rerun the workflow rather than uploading an ad-hoc archive.
 
+## Native accelerator wheels and website deployment
+
+- **Native wheels (`build-font-wheel`)**: Pushing changes under `crates/maple-font-core/**`, `crates/maple-font-py/**`, `Cargo.toml`, `Cargo.lock`, or `.github/workflows/native-wheels.yml` on `variable` triggers **Build Native Accelerator Wheels**. It builds six `abi3-py313` wheels and replaces assets in place under the fixed `build-font-wheel` GitHub release tag (with a rolling `manifest.json`, never marked as latest). Local builds download the matching wheel on demand only for NF/CJK outputs (`MAPLE_NO_NATIVE=1` disables it and falls back to pure Python).
+- **Website & WASM (`/playground`)**: Pushing changes under `website/`, `crates/maple-font-core/`, `crates/maple-font-wasm/`, `sources/features/`, or `woff2/variable/` on `variable` triggers **Deploy Website to GitHub Pages**. It compiles `maple-font-wasm` with `wasm-opt -Oz` into `website/src/wasm/` (gitignored), builds font subsets (`website/scripts/build_fonts.py`), and runs `pnpm exec vite build --base=/maple-font/` with `website/scripts/prerender-server.ts` handling subpath SSR prerendering.
+
+### Website scripts
+
+Run commands from `website/` with Node.js 24 and pnpm. The TypeScript entry points in `scripts/` run directly under Node. `pnpm run typecheck` covers these scripts as well as the application.
+
+- `pnpm run build:fonts` runs `scripts/build_fonts.py` through uv. Missing CJK variable pairs are restored from local archives or downloaded and verified. The `GITHUB` environment variable takes precedence over `github_mirror` in the repository's `config.json`.
+- `pnpm run build:wasm` runs `scripts/build-wasm.ts`. `pnpm run fetch:releases` runs `scripts/fetch-release-assets.ts` to refresh the release snapshot.
+- Vite loads `scripts/repo-assets.ts` for the license, social preview and sitemap. `scripts/prerender-server.ts` adapts requests to the deployment base after the SSR bundle is built.
+- After building fonts, run `node scripts/render.ts header.html` for the header or omit the filename for all showcase images. Set `CHROME_PATH` to the Chrome or Chromium executable if needed. The renderer writes HTML under `scripts/image-gen/` and images under `../resources/`. Edit `scripts/render.ts` and `scripts/image-gen/shared.css` to change the artwork.
+
 ## Validation baseline
 
 Run the smallest checks that cover the change, and run the full baseline before a release:
@@ -136,6 +151,13 @@ uv run ruff format --check .
 uv run ruff check .
 uv run ty check
 uv run python -m unittest discover -s scripts/tests
+```
+
+For build pipeline changes and before releases, also run the end-to-end tests.
+These compile real fonts and exercise cache reuse in isolated workspaces:
+
+```sh
+uv run python -m unittest discover -s scripts/tests_e2e
 ```
 
 For CJK-only changes, add the focused suite before downloading large sources:
