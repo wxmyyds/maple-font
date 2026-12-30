@@ -1,6 +1,6 @@
-# Maple NF CN Emoji Bold for Android
+# Maple NF CN Emoji SemiBold for Android
 
-Install only `Maple-NF-CN-Emoji-Bold.ttf`. It contains the upright static 700
+Install only `Maple-NF-CN-Emoji-SemiBold.ttf`. It contains the upright static 600
 face with Maple's original Latin width, narrow Chinese spacing, Nerd Font
 icons and embedded COLR v0 / CPAL color emoji. There is no second font to
 install. Color depends on the app's renderer; the emoji bases also carry
@@ -8,10 +8,11 @@ monochrome outlines. An app can still choose to replace emoji itself.
 
 ## Building
 
-The `Android Emoji Bold` workflow runs on pushes to `mobile/android-emoji-700`.
-The branch uses static NF and CJK outputs. Only the `Bold` face from the
-`--least-styles` build is processed, checked and packaged. Download the
-`Maple-NF-CN-Emoji-Bold` artifact from a successful run. It includes a preview
+The `Android Emoji SemiBold` workflow runs on pushes to `mobile/android-emoji-600`.
+The branch builds static NF and CJK fonts without `--least-styles` because that
+option excludes SemiBold. Only the native upright `SemiBold` face is processed,
+checked and packaged. Download the `Maple-NF-CN-Emoji-SemiBold` artifact from
+a successful run. It includes a preview
 rendered from this TTF without relying on system fallback fonts.
 
 The workflow pins all external inputs by SHA-256. It checks Unicode 17's

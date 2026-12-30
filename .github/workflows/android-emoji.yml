@@ -1,8 +1,8 @@
-name: Android Emoji Bold
+name: Android Emoji SemiBold
 
 on:
   push:
-    branches: [mobile/android-emoji-700]
+    branches: [mobile/android-emoji-600]
   workflow_dispatch:
 
 permissions:
@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      OUTPUT: fonts/mobile/Maple-NF-CN-Emoji-Bold.ttf
+      OUTPUT: fonts/mobile/Maple-NF-CN-Emoji-SemiBold.ttf
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,12 +67,13 @@ jobs:
           cp OFL.txt documentation/android-emoji.md fonts/mobile/
       - name: Build static Maple NF CN with narrow CJK
         run: |
-          uv run --no-sync build.py --format ttf --least-styles --cjk cn --cjk-narrow --nf --dry
-          uv run --no-sync build.py --format ttf --least-styles --cjk cn --cjk-narrow --nf
-      - name: Embed color glyphs into the upright 700 face
+          # --least-styles excludes the native SemiBold instance.
+          uv run --no-sync build.py --format ttf --cjk cn --cjk-narrow --nf --dry
+          uv run --no-sync build.py --format ttf --cjk cn --cjk-narrow --nf
+      - name: Embed color glyphs into the upright 600 face
         run: |
           uv run --no-sync python -m scripts.mobile_emoji \
-            fonts/NF-CN/Maple-NF-CN-Bold.ttf fonts/Twemoji.ttf fonts/emoji-test.txt "$OUTPUT"
+            fonts/NF-CN/Maple-NF-CN-SemiBold.ttf fonts/Twemoji.ttf fonts/emoji-test.txt "$OUTPUT"
       - name: Check shaping, static metrics and color rendering without fallback
         run: |
           uv run --no-sync python -m scripts.tests_e2e.check_mobile_emoji "$OUTPUT" fonts/emoji-test.txt
@@ -80,6 +81,6 @@ jobs:
       - name: Upload Android font and notices
         uses: actions/upload-artifact@v7
         with:
-          name: Maple-NF-CN-Emoji-Bold
+          name: Maple-NF-CN-Emoji-SemiBold
           path: fonts/mobile/
           if-no-files-found: error

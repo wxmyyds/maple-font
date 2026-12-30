@@ -1,4 +1,4 @@
-"""Add Twemoji's COLR v0 layers and sequence shaping to static Maple NF CN Bold."""
+"""Add Twemoji's COLR v0 layers and sequence shaping to static Maple NF CN SemiBold."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 VS_TEXT = 0xFE0E
 VS_EMOJI = 0xFE0F
 FAMILY = "Maple NF CN Emoji"
-POSTSCRIPT = "Maple-NF-CN-Emoji-Bold"
+POSTSCRIPT = "Maple-NF-CN-Emoji-SemiBold"
 
 
 def emoji_sequences(path: Path) -> list[tuple[int, ...]]:
@@ -150,22 +150,23 @@ def build(base: Path, donor: Path, data: Path, output: Path) -> None:
     with load_font(base) as font, load_font(donor) as emoji:
         if (
             "fvar" in font
-            or font.table("OS/2").usWeightClass != 700
-            or font.table("head").macStyle & 2
+            or font.table("OS/2").usWeightClass != 600
+            or font.table("head").macStyle & 3
         ):
-            raise ValueError("Expected static upright Bold (700)")
+            raise ValueError("Expected static upright SemiBold (600)")
         names = _copy_colors(font, emoji)
         options = _map_characters(font, emoji, names, emoji_sequences(data))
         _merge_sequences(font, emoji, names, options)
         for name_id, value in {
-            1: FAMILY,
-            2: "Bold",
+            # Legacy style linking treats SemiBold as a separate regular face.
+            1: f"{FAMILY} SemiBold",
+            2: "Regular",
             3: f"{font.table('head').fontRevision:.3f};{POSTSCRIPT}",
-            4: f"{FAMILY} Bold",
+            4: f"{FAMILY} SemiBold",
             6: POSTSCRIPT,
             10: "Twemoji by Twitter and contributors (CC BY 4.0), scaled and merged. https://creativecommons.org/licenses/by/4.0/",
             16: FAMILY,
-            17: "Bold",
+            17: "SemiBold",
         }.items():
             del_font_name(font, name_id)
             set_font_name(font, value, name_id)

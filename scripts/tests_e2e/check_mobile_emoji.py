@@ -58,9 +58,14 @@ def check(font_path: Path, data: Path) -> None:
     hb_font = hb.Font(hb.Face(font_path.read_bytes()))
     with load_font(font_path) as font:
         assert not {"fvar", "gvar", "avar", "HVAR"}.intersection(font.keys())
-        assert font.table("OS/2").usWeightClass == 700
-        assert font.table("head").macStyle & 3 == 1
-        assert font["name"].getDebugName(1) == FAMILY
+        assert font.table("OS/2").usWeightClass == 600
+        assert font.table("head").macStyle & 3 == 0
+        assert font.table("OS/2").fsSelection & 0x61 == 0x40
+        assert font["name"].getDebugName(1) == f"{FAMILY} SemiBold"
+        assert font["name"].getDebugName(2) == "Regular"
+        assert font["name"].getDebugName(6) == font_path.stem
+        assert font["name"].getDebugName(16) == FAMILY
+        assert font["name"].getDebugName(17) == "SemiBold"
         colors = {font.getGlyphID(g) for g in font["COLR"].ColorLayers}
         assert colors and "CPAL" in font
         for char in "A#*0123456789中文\uf120":
@@ -97,7 +102,7 @@ def preview(path: Path) -> None:
     draw = ImageDraw.Draw(image)
     for index, text in enumerate(
         (
-            "Maple 700   中文测试  123",
+            "Maple 600   中文测试  123",
             "😀  ❤️  👍🏽  👩‍💻  🇨🇳  1️⃣  🥰",
             "家人 👨‍👩‍👧‍👦   音乐 🎵   火箭 🚀",
         )
