@@ -1,33 +1,12 @@
-import { useLocation } from '@solidjs/router'
 import type { JSX } from '@solidjs/web'
 import { createContext, createEffect, createMemo, createSignal, onSettled, useContext } from 'solid-js'
 
-import { getCjkStylesheetHref, stripLocalePrefix, useI18n } from '../i18n'
+import { getCjkStylesheetHref, useI18n } from '../i18n'
 import { type CjkLoadProgress, loadCjkFonts, loadSiteFonts } from '../lib/site-fonts'
 
 export type FontLoadingPhase = 'loading' | 'failed' | 'fadingOut' | 'typing' | 'flying' | 'done'
 export type CjkFontPhase = 'idle' | 'loading' | 'loaded' | 'failed'
-
-const CJK_CONSENT_KEY = 'maple-mono-cjk-font-consent'
-
-function readCjkConsent(): 'accepted' | 'declined' | null {
-  if (typeof window === 'undefined') return null
-  try {
-    const value = window.sessionStorage.getItem(CJK_CONSENT_KEY)
-    return value === 'accepted' || value === 'declined' ? value : null
-  } catch {
-    return null
-  }
-}
-
-function writeCjkConsent(value: 'accepted' | 'declined'): void {
-  if (typeof window === 'undefined') return
-  try {
-    window.sessionStorage.setItem(CJK_CONSENT_KEY, value)
-  } catch {
-    // Ignore storage errors in restricted contexts.
-  }
-}
+export type LocaleCurtainPhase = 'idle' | 'loading' | 'failed' | 'exiting'
 
 interface FontStatusContextValue {
   ready: () => boolean
@@ -37,10 +16,7 @@ interface FontStatusContextValue {
   retry: () => void
   cjkPhase: () => CjkFontPhase
   cjkProgress: () => CjkLoadProgress
-  cjkPromptOpen: () => boolean
-  confirmCjkLoad: () => void
-  dismissCjkPrompt: () => void
-  cancelCjkLoad: () => void
+  localeCurtain: () => LocaleCurtainPhase
 }
 
 const FontStatusContext = createContext<FontStatusContextValue>()
@@ -50,57 +26,86 @@ export const CURTAIN_TYPE_SPEED_MS = 72
 const CURTAIN_FADE_OUT_MS = 440
 const CURTAIN_TYPE_TOTAL_MS = 10 * CURTAIN_TYPE_SPEED_MS + 300
 const CURTAIN_FLY_MS = 920
+export const LOCALE_CURTAIN_EXIT_MS = 420
+const LOCALE_CURTAIN_MIN_MS = 260
+const INTRO_SEEN_KEY = 'maple-font:intro-seen:v1'
 
 const ZERO_CJK_PROGRESS: CjkLoadProgress = { loadedBytes: 0, totalBytes: 0, percent: 0 }
 
+function hasSeenIntro(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.sessionStorage.getItem(INTRO_SEEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markIntroSeen(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.sessionStorage.setItem(INTRO_SEEN_KEY, '1')
+  } catch {
+    // Ignore storage quota or privacy restrictions.
+  }
+}
+
 export function FontStatusProvider(props: { children?: JSX.Element }): JSX.Element {
   const { locale } = useI18n()
-  const location = useLocation()
   const [phase, setPhase] = createSignal<FontLoadingPhase>('loading')
   const [progress, setProgress] = createSignal(0)
   const [attempt, setAttempt] = createSignal(0)
 
   const [cjkPhase, setCjkPhase] = createSignal<CjkFontPhase>('idle')
   const [cjkProgress, setCjkProgress] = createSignal<CjkLoadProgress>(ZERO_CJK_PROGRESS)
-  const [cjkRetry, setCjkRetry] = createSignal(0)
-  const [cjkConsent, setCjkConsent] = createSignal<'accepted' | 'declined' | null>(null)
-  const [loadedCjkUrls, setLoadedCjkUrls] = createSignal<ReadonlySet<string>>(new Set())
+  const [cjkAttempt, setCjkAttempt] = createSignal(0)
+  const [localeCurtain, setLocaleCurtain] = createSignal<LocaleCurtainPhase>('idle')
   const cachedCjkUrls = new Set<string>()
 
   let cjkAbort: AbortController | null = null
+  let localeExitTimer: number | undefined
+  let hasResolvedInitialLocale = false
+  let lastLocaleUrl: string | null = null
+
+  const clearLocaleExitTimer = () => {
+    if (localeExitTimer !== undefined && typeof window !== 'undefined') {
+      window.clearTimeout(localeExitTimer)
+      localeExitTimer = undefined
+    }
+  }
+
+  const startLocaleCurtainExit = () => {
+    clearLocaleExitTimer()
+    if (typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setLocaleCurtain('idle')
+      return
+    }
+    setLocaleCurtain('exiting')
+    localeExitTimer = window.setTimeout(() => {
+      localeExitTimer = undefined
+      setLocaleCurtain('idle')
+    }, LOCALE_CURTAIN_EXIT_MS)
+  }
 
   const retry = () => {
+    if (localeCurtain() === 'failed') {
+      setCjkAttempt((value) => value + 1)
+      return
+    }
     if (phase() === 'failed') setAttempt((value) => value + 1)
   }
 
   const ready = createMemo(() => phase() === 'flying' || phase() === 'done')
   const settled = createMemo(() => phase() === 'done')
   const localeUrl = createMemo(() => getCjkStylesheetHref(locale()))
-  const isPlaygroundPage = createMemo(() => stripLocalePrefix(location.pathname) === '/playground')
-  const cjkConsented = createMemo(() => cjkConsent() === 'accepted')
-  const shouldLoadCjk = createMemo(() => cjkConsented() || !isPlaygroundPage())
-  const isCjkUrlLoaded = createMemo(() => {
-    const url = localeUrl()
-    return Boolean(url && loadedCjkUrls().has(url))
-  })
-  // Derive dialog visibility directly so state never tears across an effect relay.
-  const cjkPromptOpen = createMemo(() => {
-    if (!settled() || !isPlaygroundPage()) return false
-    const url = localeUrl()
-    if (!url || cjkConsent() === 'declined' || isCjkUrlLoaded()) return false
-    if (cjkConsent() === 'accepted') {
-      return cjkPhase() === 'loading' || cjkPhase() === 'failed'
-    }
-    return true
-  })
   // Memoize boolean so the scroll-lock effect only runs when lock state actually flips.
-  const scrollLocked = createMemo(() => phase() !== 'done')
+  const scrollLocked = createMemo(
+    () => phase() !== 'done' || localeCurtain() === 'loading' || localeCurtain() === 'failed',
+  )
 
-  onSettled(() => {
-    setCjkConsent(readCjkConsent())
-    return () => {
-      cjkAbort?.abort()
-    }
+  onSettled(() => () => {
+    cjkAbort?.abort()
+    clearLocaleExitTimer()
   })
 
   // Lock page scrolling until the curtain + hero wordmark staggered fly animation finishes.
@@ -125,9 +130,7 @@ export function FontStatusProvider(props: { children?: JSX.Element }): JSX.Eleme
         body.style.paddingRight = `${scrollbarWidth}px`
       }
 
-      const preventScroll = (ev: Event) => {
-        ev.preventDefault()
-      }
+      const preventScroll = (ev: Event) => ev.preventDefault()
       const preventScrollKeys = (ev: KeyboardEvent) => {
         if (
           ev.key === 'ArrowUp' ||
@@ -181,13 +184,12 @@ export function FontStatusProvider(props: { children?: JSX.Element }): JSX.Eleme
       let allLoaded = false
       let cancelled = false
       let startedExit = false
+      let introTimer: number | undefined
       let rafId = 0
       let lastFrameTime = performance.now()
-      let fadeTimer: number | undefined
-      let typeTimer: number | undefined
-      let flyTimer: number | undefined
       const startTime = lastFrameTime
-      const minLoadingMs = prefersReduced ? 0 : 320
+      const skipAnimation = prefersReduced || hasSeenIntro()
+      const minLoadingMs = skipAnimation ? 0 : 320
 
       const startExitSequence = () => {
         if (cancelled || startedExit) {
@@ -196,7 +198,9 @@ export function FontStatusProvider(props: { children?: JSX.Element }): JSX.Eleme
         startedExit = true
         setProgress(100)
 
-        if (prefersReduced) {
+        const hasHeroWordmark = Boolean(document.querySelector('[data-hero-wordmark]'))
+        if (skipAnimation || !hasHeroWordmark) {
+          markIntroSeen()
           setPhase('done')
           document.documentElement.dataset.fontsReady = ''
           return
@@ -204,21 +208,22 @@ export function FontStatusProvider(props: { children?: JSX.Element }): JSX.Eleme
 
         // Phase 1: fade hollow outline out to opacity 0.
         setPhase('fadingOut')
-        fadeTimer = window.setTimeout(() => {
+        introTimer = window.setTimeout(() => {
           if (cancelled) {
             return
           }
           // Phase 2: typewriter-reveal solid Maple Mono using the loaded VF font.
           setPhase('typing')
-          typeTimer = window.setTimeout(() => {
+          introTimer = window.setTimeout(() => {
             if (cancelled) {
               return
             }
             // Phase 3: slowly fade curtain veil while gliding typed wordmark to hero h1.
             setPhase('flying')
             document.documentElement.dataset.fontsReady = ''
-            flyTimer = window.setTimeout(() => {
+            introTimer = window.setTimeout(() => {
               if (!cancelled) {
+                markIntroSeen()
                 setPhase('done')
               }
             }, CURTAIN_FLY_MS + 40)
@@ -289,34 +294,62 @@ export function FontStatusProvider(props: { children?: JSX.Element }): JSX.Eleme
           window.cancelAnimationFrame(rafId)
         }
         window.clearTimeout(timeoutTimer)
-        if (fadeTimer !== undefined) {
-          window.clearTimeout(fadeTimer)
-        }
-        if (typeTimer !== undefined) {
-          window.clearTimeout(typeTimer)
-        }
-        if (flyTimer !== undefined) {
-          window.clearTimeout(flyTimer)
-        }
+        window.clearTimeout(introTimer)
       }
     },
   )
 
-  // Stream CJK subsets with real byte-level progress (confirmed on /playground, auto-loaded elsewhere).
+  // Stream CJK subsets with real byte-level progress once core fonts are ready.
+  // Every language switch re-shows the loading curtain (briefly for cached/English locales,
+  // or until the CJK subset finishes downloading for uncached locales).
   createEffect(
-    () => ({ isReady: ready(), url: localeUrl(), autoLoad: shouldLoadCjk(), retry: cjkRetry() }),
-    ({ isReady, url, autoLoad }) => {
-      if (typeof document === 'undefined' || !isReady || !url || !autoLoad) {
+    () => ({ isReady: ready(), url: localeUrl(), retryTick: cjkAttempt() }),
+    ({ isReady, url }) => {
+      if (typeof document === 'undefined' || !isReady) {
         return
       }
-      if (cachedCjkUrls.has(url)) {
-        setCjkPhase('loaded')
-        return
+      clearLocaleExitTimer()
+
+      const isSwitch = hasResolvedInitialLocale && url !== lastLocaleUrl
+      hasResolvedInitialLocale = true
+      lastLocaleUrl = url
+
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const minMs = prefersReduced ? 0 : LOCALE_CURTAIN_MIN_MS
+
+      if (!url || cachedCjkUrls.has(url)) {
+        setCjkPhase(url ? 'loaded' : 'idle')
+        if (!isSwitch) {
+          setLocaleCurtain('idle')
+          if (!url) setCjkProgress(ZERO_CJK_PROGRESS)
+          return
+        }
+        setLocaleCurtain('loading')
+        setCjkProgress(ZERO_CJK_PROGRESS)
+        const rafId = window.requestAnimationFrame(() => {
+          setCjkProgress({ loadedBytes: 0, totalBytes: 0, percent: 100 })
+        })
+        const timerId = window.setTimeout(() => {
+          startLocaleCurtainExit()
+        }, minMs)
+        return () => {
+          window.cancelAnimationFrame(rafId)
+          window.clearTimeout(timerId)
+          clearLocaleExitTimer()
+        }
       }
+
       cjkAbort?.abort()
       const controller = new AbortController()
       cjkAbort = controller
       let cancelled = false
+      let minTimerId: number | undefined
+      const startTime = performance.now()
+
+      const showCurtain = isSwitch || localeCurtain() === 'loading' || localeCurtain() === 'failed'
+      if (showCurtain) {
+        setLocaleCurtain('loading')
+      }
 
       setCjkPhase('loading')
       setCjkProgress(ZERO_CJK_PROGRESS)
@@ -328,18 +361,22 @@ export function FontStatusProvider(props: { children?: JSX.Element }): JSX.Eleme
           if (cancelled) return
           for (const face of faces) document.fonts.add(face)
           cachedCjkUrls.add(url)
-          setLoadedCjkUrls((prev) => {
-            if (prev.has(url)) return prev
-            const next = new Set(prev)
-            next.add(url)
-            return next
-          })
           setCjkProgress((prev) => ({
             loadedBytes: prev.totalBytes || prev.loadedBytes,
             totalBytes: prev.totalBytes || prev.loadedBytes,
             percent: 100,
           }))
           setCjkPhase('loaded')
+          if (showCurtain) {
+            const remaining = minMs - (performance.now() - startTime)
+            if (remaining > 0) {
+              minTimerId = window.setTimeout(() => {
+                if (!cancelled) startLocaleCurtainExit()
+              }, remaining)
+            } else {
+              startLocaleCurtainExit()
+            }
+          }
         })
         .catch((error) => {
           if (cancelled || (error instanceof DOMException && error.name === 'AbortError')) {
@@ -347,10 +384,17 @@ export function FontStatusProvider(props: { children?: JSX.Element }): JSX.Eleme
           }
           console.error('CJK font loading failed:', error)
           setCjkPhase('failed')
+          if (showCurtain) {
+            setLocaleCurtain('failed')
+          }
         })
 
       return () => {
         cancelled = true
+        if (minTimerId !== undefined) {
+          window.clearTimeout(minTimerId)
+        }
+        clearLocaleExitTimer()
         controller.abort()
         if (cjkAbort === controller) {
           cjkAbort = null
@@ -372,28 +416,6 @@ export function FontStatusProvider(props: { children?: JSX.Element }): JSX.Eleme
     },
   )
 
-  const confirmCjkLoad = () => {
-    writeCjkConsent('accepted')
-    if (!cjkConsented()) {
-      setCjkConsent('accepted')
-    } else {
-      setCjkRetry((n) => n + 1)
-    }
-  }
-
-  const dismissCjkPrompt = () => {
-    cjkAbort?.abort()
-    cjkAbort = null
-    writeCjkConsent('declined')
-    setCjkConsent('declined')
-    setCjkPhase('idle')
-    setCjkProgress(ZERO_CJK_PROGRESS)
-  }
-
-  const cancelCjkLoad = () => {
-    dismissCjkPrompt()
-  }
-
   return (
     <FontStatusContext
       value={{
@@ -404,10 +426,7 @@ export function FontStatusProvider(props: { children?: JSX.Element }): JSX.Eleme
         retry,
         cjkPhase,
         cjkProgress,
-        cjkPromptOpen,
-        confirmCjkLoad,
-        dismissCjkPrompt,
-        cancelCjkLoad,
+        localeCurtain,
       }}
     >
       {props.children}

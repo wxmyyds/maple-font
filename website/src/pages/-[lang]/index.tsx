@@ -6,7 +6,6 @@ import { ArrowsSection } from '../../components/ArrowsSection'
 import { CjkSection } from '../../components/CjkSection'
 import { DesignSection } from '../../components/DesignSection'
 import { FaqSection } from '../../components/FaqSection'
-import { FeaturesSection } from '../../components/FeaturesSection'
 import { HeroSection } from '../../components/HeroSection'
 import { IconsSection } from '../../components/IconsSection'
 import { InActionSection } from '../../components/InActionSection'
@@ -44,30 +43,28 @@ export default definePage(() => {
   )
 
   return (
-    <div class="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
+    <div class="min-h-screen bg-bg text-ink">
       <SiteHeader theme={theme()} toggleTheme={toggleTheme} />
       <main>
         {/* 01. Hero */}
         <HeroSection theme={theme()} />
-        {/* 02. In Action */}
+        {/* 01. In Action */}
         <InActionSection />
-        {/* 02. Design (anatomy, distinction & glyph explorer) */}
+        {/* 02. Design & Compare (anatomy, distinction, glyph explorer & comparison) */}
         <DesignSection />
-        {/* 04. Weight & Width */}
+        {/* 03. Weight & Width */}
         <SpecimenSection />
-        {/* 05. Ligatures */}
+        {/* 04. Ligatures */}
         <ArrowsSection />
-        {/* 06. CJK */}
+        {/* 05. CJK */}
         <CjkSection />
-        {/* 07. Nerd Fonts */}
+        {/* 06. Nerd Fonts */}
         <IconsSection />
-        {/* 08. Customize */}
+        {/* 07. Customize */}
         <NormalPresetSection />
-        {/* 09. Compare */}
-        <FeaturesSection />
-        {/* 09. FAQ */}
+        {/* 08. FAQ */}
         <FaqSection />
-        {/* 11. Get Font */}
+        {/* 09. Get Font */}
         <InstallSection />
       </main>
       <SiteFooter />

@@ -7,7 +7,7 @@ import {
   type CjkSceneId,
 } from '../data/samples'
 import { useI18n } from '../i18n'
-import { PillTab, PillTabsList, SectionHeader, SegmentedControl, TabsRoot } from './ui'
+import { PillTab, PillTabsList, SampleCard, SampleCardHeader, SampleCardStage, SectionHeader, Switch, TabsRoot } from './ui'
 
 interface UnifiedLine {
   region: CjkRegion
@@ -29,10 +29,10 @@ const REGION_MAPLE_FONT: Record<CjkRegion, string> = {
 }
 
 const SYSTEM_FALLBACK_FONT: Record<CjkRegion, string> = {
-  cn: 'ui-monospace, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", sans-serif',
-  tc: 'ui-monospace, Menlo, Consolas, "PingFang TC", "Microsoft JhengHei", sans-serif',
-  jp: 'ui-monospace, Menlo, Consolas, "Hiragino Sans", "Yu Gothic", sans-serif',
-  kr: 'ui-monospace, Menlo, Consolas, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif',
+  cn: '"Maple Mono VF", "PingFang SC", "Microsoft YaHei", ui-monospace, monospace',
+  tc: '"Maple Mono VF", "PingFang TC", "Microsoft JhengHei", ui-monospace, monospace',
+  jp: '"Maple Mono VF", "Hiragino Sans", "Yu Gothic", ui-monospace, monospace',
+  kr: '"Maple Mono VF", "Apple SD Gothic Neo", "Malgun Gothic", ui-monospace, monospace',
 }
 
 const UNIFIED_SCENES: Record<CjkSceneId, readonly UnifiedLine[]> = {
@@ -73,28 +73,25 @@ export function CjkSection(): JSX.Element {
 
   return (
     <section id="cjk" class="editorial-section">
-      <div class="section-shell space-y-12">
+      <div class="section-shell space-y-8">
         <SectionHeader
           eyebrow={t('cjk.eyebrow')}
           title={t('cjk.title')}
-          copy={t('cjk.copy')}
-          dotTone="sage"
-          copyClass="max-w-[56ch]"
         />
 
         {/* Classic 24-cell multi-language 2:1 alignment overview */}
-        <div class="inview-1 specimen-card overflow-x-auto p-4 sm:p-7 lg:p-8">
+        <div class="inview-1 specimen-card card-px overflow-x-auto py-5 sm:py-7">
           <div class="space-y-1.5 font-mono sm:space-y-2">
             <For each={CJK_ALIGNMENT_ROWS}>
               {(row) => (
                 <div class="flex items-center gap-2.5 sm:gap-4">
-                  <span class="w-7 shrink-0 text-[10.5px] font-medium tracking-[0.06em] text-[var(--subtle)] sm:w-9 sm:text-[12px]">
+                  <span class="w-7 shrink-0 text-xs font-medium tracking-wider text-subtle sm:w-9">
                     {row.code}
                   </span>
                   <span
-                    class="cjk-ruler text-[15px] leading-[1.2] text-[var(--ink)] md:text-[20px] lg:text-[25px] xl:text-[30px]"
+                    class="cjk-ruler text-ink"
                     style={{
-                      'font-family': ROW_FONT_FAMILY[row.code] ?? REGION_MAPLE_FONT.cn,
+                      '--ff': ROW_FONT_FAMILY[row.code] ?? REGION_MAPLE_FONT.cn,
                       ...(row.code === 'SYM' ? { 'font-feature-settings': '"calt" 0' } : {}),
                     }}
                   >
@@ -107,9 +104,10 @@ export function CjkSection(): JSX.Element {
         </div>
 
         {/* Real mixed-layout comparison scenes (all 4 CJK regions combined in one box) */}
-        <div class="inview-2 specimen-card overflow-hidden">
-          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface-elevated)]/80 px-4 py-3 sm:px-6">
-            <div class="max-w-full overflow-x-auto pb-0.5">
+        <SampleCard class="inview-2">
+          <SampleCardHeader>
+            {/* Desktop optical alignment: align first tab text with the card text rail */}
+            <div class="no-scrollbar min-w-0 max-w-full overflow-x-auto sm:-ml-[15px]">
               <TabsRoot
                 value={scene()}
                 onValueChange={(v) => setScene(v as CjkSceneId)}
@@ -123,18 +121,17 @@ export function CjkSection(): JSX.Element {
               </TabsRoot>
             </div>
 
-            <SegmentedControl<'maple' | 'fallback'>
-              ariaLabel="Compare CJK font"
-              value={useFallback() ? 'fallback' : 'maple'}
-              onValueChange={(v) => setUseFallback(v === 'fallback')}
-              options={[
-                { value: 'maple', label: 'Maple Mono CJK' },
-                { value: 'fallback', label: t('cjk.systemFallback') },
-              ]}
-            />
-          </div>
+            <label class="flex shrink-0 cursor-pointer items-center gap-2 font-mono text-xs font-medium text-muted select-none">
+              <Switch
+                checked={useFallback()}
+                onCheckedChange={setUseFallback}
+                ariaLabel={t('cjk.systemFallback')}
+              />
+              <span>{t('cjk.systemFallback')}</span>
+            </label>
+          </SampleCardHeader>
 
-          <div class="overflow-x-auto p-5 sm:p-8">
+          <SampleCardStage class="overflow-x-auto">
             <div class="space-y-1">
               <For each={UNIFIED_SCENES[scene()]}>
                 {(line) => {
@@ -143,9 +140,9 @@ export function CjkSection(): JSX.Element {
                   return (
                     <div class="min-w-max">
                       <span
-                        class="cjk-ruler inline-block whitespace-pre text-[15px] leading-[1.85] text-[var(--ink)] sm:text-[20px]"
+                        class="cjk-ruler inline-block whitespace-pre text-base leading-loose text-ink sm:text-xl"
                         style={{
-                          'font-family': fontFamily(),
+                          '--ff': fontFamily(),
                           'font-feature-settings': useFallback() ? 'normal' : '"calt" 1',
                         }}
                       >
@@ -156,8 +153,8 @@ export function CjkSection(): JSX.Element {
                 }}
               </For>
             </div>
-          </div>
-        </div>
+          </SampleCardStage>
+        </SampleCard>
 
       </div>
     </section>

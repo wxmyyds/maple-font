@@ -1,51 +1,51 @@
 export interface ArrowToken {
   text: string
-  tone?: 'ink' | 'muted' | 'accent' | 'sage'
+  tone?: 'ink' | 'muted' | 'accent' | 'accent-alt'
 }
 
 // Varied asymmetric mix of short, medium, and extra-long genuine infinite arrow ligatures
 // so bar dividers sit at irregular intervals with no repetitive column rhythm.
 export const INFINITE_ARROW_TOKENS: readonly ArrowToken[] = [
-  { text: '|--|----->', tone: 'ink' },
+  { text: '|--|--->', tone: 'ink' },
   { text: '=>', tone: 'accent' },
-  { text: '=====|', tone: 'ink' },
+  { text: '====|', tone: 'ink' },
   { text: '<-', tone: 'muted' },
-  { text: '<------->', tone: 'ink' },
-  { text: '|->', tone: 'sage' },
-  { text: '~~~~~~~~~', tone: 'ink' },
-  { text: '|-----|-->', tone: 'ink' },
+  { text: '<----->', tone: 'ink' },
+  { text: '|->', tone: 'accent-alt' },
+  { text: '~~~~~~~', tone: 'ink' },
+  { text: '|------>', tone: 'ink' },
   { text: '==|', tone: 'accent' },
-  { text: '|----|---|-->', tone: 'ink' },
+  { text: '|--|--|-->', tone: 'ink' },
   { text: '~>', tone: 'muted' },
-  { text: '<==|=====', tone: 'ink' },
-  { text: '|===>', tone: 'sage' },
-  { text: '--|----|---|', tone: 'ink' },
+  { text: '<==|===', tone: 'ink' },
+  { text: '|===>', tone: 'accent-alt' },
+  { text: '--|---|--', tone: 'ink' },
   { text: '<->', tone: 'muted' },
   { text: '|===|==|', tone: 'ink' },
   { text: '~~~>', tone: 'accent' },
-  { text: '~~~~~~~~~~~', tone: 'ink' },
+  { text: '~~~~~~~~', tone: 'ink' },
   { text: '<===|', tone: 'muted' },
-  { text: '<~~~~~~~>', tone: 'ink' },
+  { text: '<~~~~~>', tone: 'ink' },
   { text: '->', tone: 'accent' },
-  { text: '<-----|---|', tone: 'ink' },
-  { text: '|==|', tone: 'sage' },
-  { text: '|--|----|------>', tone: 'ink' },
+  { text: '<---|--|', tone: 'ink' },
+  { text: '|==|', tone: 'accent-alt' },
+  { text: '|--|---->', tone: 'ink' },
   { text: '---|', tone: 'muted' },
-  { text: '====|==|====|', tone: 'ink' },
-  { text: '~~>', tone: 'sage' },
-  { text: '|---|--|------|', tone: 'ink' },
+  { text: '===|==|==|', tone: 'ink' },
+  { text: '~~>', tone: 'accent-alt' },
+  { text: '|--|--|---|', tone: 'ink' },
   { text: '<--|', tone: 'accent' },
-  { text: '-----|---|----|--->', tone: 'ink' },
+  { text: '---|--|-->', tone: 'ink' },
   { text: '===>', tone: 'muted' },
-  { text: '<~~~~~~~~>', tone: 'ink' },
-  { text: '<---', tone: 'sage' },
-  { text: '|==|=====|===>', tone: 'ink' },
+  { text: '<~~~~~~>', tone: 'ink' },
+  { text: '<---', tone: 'accent-alt' },
+  { text: '|==|===|==>', tone: 'ink' },
   { text: '<~~~>', tone: 'accent' },
-  { text: '<==|====|==|====>', tone: 'ink' },
+  { text: '<==|==|==>', tone: 'ink' },
   { text: '---->', tone: 'muted' },
-  { text: '~~~~~~~~~~~~~~~>', tone: 'ink' },
-  { text: '<-----------|', tone: 'ink' },
-  { text: '<====', tone: 'sage' },
+  { text: '~~~~~~~~~>', tone: 'ink' },
+  { text: '<--------|', tone: 'ink' },
+  { text: '<====', tone: 'accent-alt' },
 ]
 
 export interface DiffSegment {
@@ -135,7 +135,7 @@ export const WIDTH_COMPARE_VARIANTS = [
 ] as const
 
 export const HEADER_LIGATURES: readonly ArrowToken[] = [
-  { text: '<==', tone: 'accent' },
+  { text: '<==' },
   { text: '++' },
   { text: '##' },
   { text: '<<' },
@@ -146,17 +146,17 @@ export const HEADER_LIGATURES: readonly ArrowToken[] = [
   { text: '//' },
   { text: '||' },
   { text: '>>' },
-  { text: '=>', tone: 'sage' },
+  { text: '=>' },
   { text: '~~' },
-  { text: '-->', tone: 'accent' },
+  { text: '-->' },
 ]
 
 export const HEADER_TAGS: readonly string[] = [
-  'Variable',
-  'Ligature',
   'NF',
   'CN',
   'TC',
   'JP',
   'KR',
+  'Variable',
+  'Ligature',
 ]

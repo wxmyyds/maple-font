@@ -1,7 +1,7 @@
 {
   "$schema": "./sources/schema.json",
   "family_name": "Maple",
-  "font_version": "8.004",
+  "font_version": "8.010",
   "formats": [
     "ttf"
   ],
@@ -13,6 +13,7 @@
   "github_mirror": "github.com",
   "infinite_arrow": true,
   "remove_tag_liga": false,
+  "custom_tag": [],
   "weight_mapping": {
     "thin": 100,
     "extralight": 200,
@@ -40,6 +41,8 @@
     "cv11": "ignore",
     "cv12": "ignore",
     "cv13": "ignore",
+    "cv14": "ignore",
+    "cv15": "ignore",
     "cv31": "ignore",
     "cv32": "ignore",
     "cv33": "ignore",
@@ -88,7 +91,7 @@
   },
   "nerd_font": {
     "enable": true,
-    "version": "3.5.0",
+    "version": "3.5.1",
     "mono": false,
     "propo": false,
     "variable": false,

@@ -47,6 +47,11 @@ on:
         required: false
         default: ''
         type: string
+      disable_feat:
+        description: 'Disable features, split by `,`, e.g. "cv01,cv35" (add "--disable-feat feat1,feat2" to build args)'
+        required: false
+        default: ''
+        type: string
       build_args:
         description: 'Other args for build.py (use --format to select outputs)'
         required: false
@@ -80,6 +85,7 @@ jobs:
           WIDTH: ${{ inputs.width }}
           NERD_FONT: ${{ inputs.nerd_font }}
           FEATURES: ${{ inputs.feat }}
+          DISABLE_FEATURES: ${{ inputs.disable_feat }}
           EXTRA_BUILD_ARGS: ${{ inputs.build_args }}
         run: |
           pip install -r requirements.txt
@@ -135,25 +141,17 @@ jobs:
           if [[ -n "$FEATURES" ]]; then
             build_args+=(--feat "$FEATURES")
           fi
+          if [[ -n "$DISABLE_FEATURES" ]]; then
+            build_args+=(--disable-feat "$DISABLE_FEATURES")
+          fi
           build_args+=("${extra_args[@]}")
 
           printf '%s\0' "${build_args[@]}" > "$RUNNER_TEMP/maple-custom-build-args"
 
-          # https://github.com/ryanoasis/nerd-fonts/blob/b3c1b0cf424ac32915cf4fd822c3938d4a815566/.github/workflows/release.yml#L144-L166
           needs_fontforge="$(python -c 'import sys; from scripts.pipeline.format.nerd_font import needs_font_patcher_for_args; print("true" if needs_font_patcher_for_args(sys.argv[1:]) else "false")' "${build_args[@]}")"
           if [ "$needs_fontforge" = "true" ]; then
-            sudo apt update -y -q
-            sudo apt install software-properties-common -y -q
-            sudo apt install python3-fontforge -y -q
-            sudo apt install fuse -y -q
-
-            curl -L "https://github.com/fontforge/fontforge/releases/download/20230101/FontForge-2023-01-01-a1dad3e-x86_64.AppImage" --output fontforge
-            chmod u+x fontforge
-            echo Try appimage
-            ./fontforge --version
-            export PATH=`pwd`:$PATH
-            echo "PATH=$PATH" >> $GITHUB_ENV
-            echo Try appimage with path
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends fontforge python3-fontforge
             fontforge --version
           fi
 

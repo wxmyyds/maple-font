@@ -5,17 +5,40 @@ from pathlib import Path
 
 from scripts.config.cli.args import parse_args
 from scripts.config.resolver import BuildConfigResolver
+from scripts.font_ops.metrics import calculate_line_height_metrics
 from scripts.tests.helpers import resolve, scratch
 from scripts.utils.version import version_tag
 
 
 class ConfigTest(unittest.TestCase):
+    def test_invalid_line_height(self) -> None:
+        with scratch() as tmp:
+            resolver = BuildConfigResolver(tmp, version_tag=version_tag())
+            for value in ("0", "-1", "NaN", "Infinity"):
+                with self.subTest(value=value):
+                    with self.assertRaisesRegex(ValueError, "line_height"):
+                        resolve("--line-height", value)
+                    Path(tmp, "config.json").write_text('{"line_height":' + value + "}")
+                    with self.assertRaisesRegex(ValueError, "line_height"):
+                        resolver.resolve_project_config()
+        for factor in (0.000001, 100, 1e308):
+            with self.assertRaisesRegex(ValueError, "line_height"):
+                calculate_line_height_metrics(factor, (1020, -300))
+
     def test_defaults_come_from_config_json(self) -> None:
         cfg = resolve()
         self.assertEqual(cfg.family_name, "Maple Mono")
         self.assertEqual(cfg.formats, ["variable", "ttf", "otf"])
         self.assertFalse(cfg.nerd_font.enable)
         self.assertEqual(cfg.get_selected_cjk_entries(), [])
+
+    def test_custom_family_name_keeps_inner_capitals(self) -> None:
+        with scratch() as tmp:
+            Path(tmp, "config.json").write_text('{"family_name": "my JetBrains NF"}')
+            resolver = BuildConfigResolver(tmp, version_tag=version_tag())
+            cfg = resolver.resolve(parse_args([]))
+        self.assertEqual(cfg.family_name, "My JetBrains NF")
+        self.assertEqual(cfg.family_name_compact, "MyJetBrainsNF")
 
     def test_cli_overrides_json(self) -> None:
         cfg = resolve("--format", "woff2,ttf", "--line-height", "1.2", "--nf")
@@ -41,6 +64,7 @@ class ConfigTest(unittest.TestCase):
             ["--normal"],
             ["--width", "slim"],
             ["--feat", "ss01"],
+            ["--disable-feat", "cv01"],
             ["--line-height", "1.3"],
             ["--cjk", "cn"],
         ):

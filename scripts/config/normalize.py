@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import argparse
-from typing import Any, Literal
+import math
+from typing import TYPE_CHECKING, Any, Literal
 
+from scripts.feature.calt.tag import custom_tag_lookup_name, validate_custom_tag
 from scripts.font_ops.names import INSTANCE_WEIGHT_MAPPING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 BuiltinCJKLocaleId = Literal["cn", "jp", "tc", "kr"]
 BUILTIN_CJK_LOCALES: tuple[BuiltinCJKLocaleId, ...] = ("cn", "jp", "tc", "kr")
@@ -16,6 +21,8 @@ BUILD_FORMATS: tuple[BuildFormatId, ...] = (
     "woff2",
 )
 DEFAULT_BUILD_FORMATS: tuple[BuildFormatId, ...] = ("variable", "ttf", "otf")
+# Formats that ``--debug`` builds skip to stay fast.
+DEBUG_SKIPPED_FORMATS: tuple[BuildFormatId, ...] = ("otf", "woff2")
 CJKOutputFormat = Literal["static", "variable"]
 
 WIDTH_MAP = {
@@ -52,6 +59,37 @@ def parse_codepoint_alias(value: Any) -> dict[int, int]:
     return mapping
 
 
+def parse_custom_tag(value: Any) -> list[tuple[str, str]]:
+    if not isinstance(value, list):
+        raise ValueError("custom_tag must be an array of {source, target} objects")
+    parsed: list[tuple[str, str]] = []
+    seen_lookups: dict[str, str] = {}
+    for index, entry in enumerate(value):
+        field = f"custom_tag[{index}]"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{field} must be an object with 'source' and 'target'")
+        source = entry.get("source")
+        target = entry.get("target")
+        if not isinstance(source, str) or not source:
+            raise ValueError(f"{field}.source must be a non-empty string")
+        if not isinstance(target, str) or not target:
+            raise ValueError(f"{field}.target must be a non-empty string")
+        try:
+            validate_custom_tag(source, target)
+        except ValueError as error:
+            raise ValueError(f"{field}: {error}") from error
+        lookup_name = custom_tag_lookup_name(source)
+        if lookup_name in seen_lookups:
+            previous = seen_lookups[lookup_name]
+            raise ValueError(
+                f"{field}.source '{source}' conflicts with '{previous}' "
+                f"(duplicate lookup name '{lookup_name}')"
+            )
+        seen_lookups[lookup_name] = source
+        parsed.append((source, target))
+    return parsed
+
+
 def serialize_codepoint_alias(mapping: dict[int, int]) -> dict[str, str]:
     return {
         f"0x{alias:04X}": f"0x{source:04X}" for alias, source in sorted(mapping.items())
@@ -73,6 +111,8 @@ def default_feature_freeze() -> dict[str, str]:
         "cv11": "ignore",
         "cv12": "ignore",
         "cv13": "ignore",
+        "cv14": "ignore",
+        "cv15": "ignore",
         "cv31": "ignore",
         "cv32": "ignore",
         "cv33": "ignore",
@@ -121,6 +161,30 @@ def default_feature_freeze() -> dict[str, str]:
     }
 
 
+def validate_feature_names(names: Iterable[str], source: str) -> None:
+    """Reject names that are not freezable features, suggesting the right case.
+
+    ``source`` names the option or config key for the error message. Feature
+    tags are lowercase (``ss01``, ``cv35``, ``zero``); ``calt`` is not a
+    freezable feature, ligatures are controlled with ``--liga`` / ``--no-liga``.
+    """
+    known = default_feature_freeze()
+    by_lower = {name.lower(): name for name in known}
+    for name in names:
+        if name in known:
+            continue
+        suggestion = by_lower.get(name.lower())
+        if suggestion is not None:
+            hint = f"; did you mean {suggestion!r}? Feature names are lowercase"
+        elif name.lower() == "calt":
+            hint = (
+                "; ligatures are controlled with --liga / --no-liga, not as a feature"
+            )
+        else:
+            hint = "; see documentation/opentype-features.md for the available features"
+        raise ValueError(f"Unknown feature {name!r} in {source}{hint}")
+
+
 def normalize_feature_freeze(config: dict[str, str], calt: bool) -> dict[str, str]:
     normalized: dict[str, str] = {}
     invalid_items: list[tuple[str, str]] = []
@@ -157,6 +221,17 @@ def format_freeze_config(config: dict[str, str]) -> str:
 
 def default_weight_mapping() -> dict[str, int]:
     return dict(INSTANCE_WEIGHT_MAPPING)
+
+
+def parse_line_height(value: Any) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError("line_height must be a positive finite number")
+    return float(value)
 
 
 def parse_scale_factor(value: Any) -> tuple[float, float]:
@@ -231,6 +306,24 @@ def require_bool(value: Any, field: str) -> bool:
     if not isinstance(value, bool):
         raise ValueError(f"{field} must be a boolean")
     return value
+
+
+def require_scale_factor(value: Any, field: str) -> tuple[float, float]:
+    """Parse a config.json scale factor, reporting bad input as ``ValueError``."""
+    if isinstance(value, list) and (
+        len(value) != 2
+        or not all(
+            isinstance(item, (int, float)) and not isinstance(item, bool)
+            for item in value
+        )
+    ):
+        raise ValueError(f"{field} must be a number or an array of two numbers")
+    try:
+        return parse_scale_factor(value)
+    except (TypeError, ValueError, argparse.ArgumentTypeError) as error:
+        raise ValueError(
+            f"{field} must be a number or an array of two numbers"
+        ) from error
 
 
 def require_string_list(value: Any, field: str) -> list[str]:

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.config.base import (
+    CustomTagConfig,
     ResolvedConfig,
 )
 from scripts.config.cjk import resolve_cjk_selection
@@ -14,8 +15,11 @@ from scripts.config.normalize import (
     WIDTH_MAP,
     normalize_build_formats,
     parse_codepoint_alias,
+    parse_custom_tag,
+    parse_line_height,
     require_bool,
     require_string_list,
+    validate_feature_names,
 )
 from scripts.utils.logging import logger
 from scripts.utils.version import (
@@ -150,7 +154,7 @@ class BuildConfigResolver:
                 "infinite_arrow",
             )
         if "line_height" in data:
-            config.feature.line_height = float(data["line_height"])
+            config.feature.line_height = parse_line_height(data["line_height"])
         if "width" in data:
             width = str(data["width"])
             if width not in WIDTH_MAP:
@@ -161,6 +165,11 @@ class BuildConfigResolver:
             config.feature.remove_tag_liga = require_bool(
                 data["remove_tag_liga"], "remove_tag_liga"
             )
+        if "custom_tag" in data:
+            config.feature.custom_tag = [
+                CustomTagConfig(source=source, target=target)
+                for source, target in parse_custom_tag(data["custom_tag"])
+            ]
         if "feature_freeze" in data:
             raw_feature_freeze = data["feature_freeze"]
             if not isinstance(raw_feature_freeze, dict):
@@ -171,6 +180,7 @@ class BuildConfigResolver:
                         f"feature_freeze.{feature} must be one of: "
                         "ignore, disable, enable"
                     )
+            validate_feature_names(raw_feature_freeze, "feature_freeze")
             config.feature_freeze.update(raw_feature_freeze)
 
     def _apply_behavior_json_config(
@@ -233,7 +243,7 @@ class BuildConfigResolver:
         base_name = config.identity.base_family_name
         if not base_name.strip() or any(c in base_name for c in "/\\:"):
             raise ValueError(f"Invalid font family name for filenames: {base_name!r}")
-        name_parts = [word.capitalize() for word in base_name.split(" ")]
+        name_parts = [word[:1].capitalize() + word[1:] for word in base_name.split(" ")]
         if config.feature.normal:
             name_parts.append("Normal")
         if not config.feature.liga:

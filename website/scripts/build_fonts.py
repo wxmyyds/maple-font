@@ -5,7 +5,8 @@
 - Builds per-locale CJK Variable Font subsets (`cjk-zh-cn.css`, `cjk-zh-tw.css`,
   `cjk-ja.css`, `cjk-ko.css`) from `sources/cjk/{cn,tc,jp,kr}/MapleMono-*-VF.ttf`.
   - Normal VF subsets include all CJK/extended codepoints in that locale's i18n file.
-  - Italic VF subsets include ONLY codepoints used in that locale's hero slogan.
+  - Italic VF subsets include codepoints used in italic locale UI strings
+    (hero slogan, design captions, and footer license) and the editable Playground samples.
 - Builds tiny regional shared subsets (`cjk-shared.css`) for non-i18n UI elements
   that appear on every page (header language switcher, 2:1 alignment showcase,
   table samples, and `cv96`-`cv99` feature samples).
@@ -51,6 +52,7 @@ VF_SRC_DIR = REPO_ROOT / "woff2" / "variable"
 CJK_SRC_ROOT = REPO_ROOT / "sources" / "cjk"
 NF_SRC_DIR = REPO_ROOT / "sources"
 I18N_DIR = WEBSITE_DIR / "src" / "i18n"
+PLAYGROUND_DIR = WEBSITE_DIR / "src" / "data" / "playground"
 
 NF_PREVIEW_CODEPOINTS: tuple[int, ...] = (0xEA83, 0xEAE9, 0xEA85, 0xEA68, 0xEA84)
 NF_TERMINAL_CODEPOINTS: tuple[int, ...] = (
@@ -82,7 +84,13 @@ NF_TERMINAL_CODEPOINTS: tuple[int, ...] = (
     0xF17C,  # linux
     0xF308,  # docker
 )
-NF_VARIANT_EXTRA_CODEPOINTS: tuple[int, ...] = (0xF023,)
+NF_VARIANT_EXTRA_CODEPOINTS: tuple[int, ...] = (
+    0xF023,
+    0xF07B,  # folder-nf
+    0xE628,  # typescript
+    0xE0A0,  # git-branch-pl
+    0xE7A8,  # rust
+)
 NF_PREVIEW_SPECS: tuple[tuple[str, str, tuple[int, ...]], ...] = (
     (
         "MapleMono-NF-Base.ttf",
@@ -105,9 +113,43 @@ CN_CV9X_LATIN_SRC = VF_SRC_DIR / "MapleMono[wght]-VF.woff2"
 CN_CV9X_OUT = "MapleMono-CN-cv9x-preview.woff2"
 CN_CV9X_CODEPOINTS: list[int] = sorted(
     (
+        # cv95 sample glyphs (matching PLAYGROUND_TEXT_PRESETS.features)
+        0x2160,  # Roman numeral one
+        0x2161,  # Ⅱ
         0x216B,  # Ⅻ
+        0x2170,  # small Roman numeral one
+        0x2171,  # ⅱ
+        0x217B,  # ⅻ
+        0x24EA,  # ⓪
         0x2460,  # ①
+        0x2473,  # ⑳
+        0x2474,  # ⑴
+        0x2475,  # ⑵
+        0x2487,  # ⒇
+        0x2488,  # ⒈
+        0x2489,  # ⒉
+        0x249B,  # ⒛
+        0x249C,  # ⒜
+        0x249D,  # ⒝
+        0x24B5,  # ⒵
+        0x24B6,  # Ⓐ
+        0x24B7,  # Ⓑ
+        0x24CF,  # Ⓩ
         0x24D0,  # ⓐ
+        0x24D1,  # ⓑ
+        0x24E9,  # ⓩ
+        0x24FF,  # ⓿
+        0x24EB,  # ⓫
+        0x24F4,  # ⓴
+        0x24F5,  # ⓵
+        0x24F6,  # ⓶
+        0x24FE,  # ⓾
+        0x278A,  # ➊
+        0x278B,  # ➋
+        0x2793,  # ➓
+        0x3248,  # ㉈
+        0x3249,  # ㉉
+        0x324F,  # ㉏
         0x201C,  # “
         0x201D,  # ”
         0x2018,  # left single quotation mark
@@ -159,7 +201,9 @@ LOCALE_CODE_TO_REGION: dict[str, str] = {
     "KR": "kr",
 }
 
-SLOGAN_FIELD_RE = re.compile(r"slogan(?:Prefix|Agent|Suffix)\s*:\s*['\"]([^'\"]*)['\"]")
+ITALIC_FIELD_RE = re.compile(
+    r"(?:slogan(?:Prefix|Agent|Suffix)|caption(?:Il1|0Oo|RnM)|license)\s*:\s*['\"]([^'\"]*)['\"]"
+)
 ALIGNMENT_ROW_RE = re.compile(
     r"code:\s*'(CN|TC|JP|KR)'.*?cells:\s*\[([^\]]*)\]",
     re.DOTALL,
@@ -180,19 +224,10 @@ CJK_REGION_BLOCK_RE = re.compile(
     r"^\s*(cn|tc|jp|kr):\s*\{(.*?)^\s*\},",
     re.DOTALL | re.MULTILINE,
 )
-PG_SAMPLES_BLOCK_RE = re.compile(
-    r"export const PLAYGROUND_LOCALIZED_SAMPLES\b.*?=\s*\{(.*?)\n\}",
-    re.DOTALL,
-)
-PG_LOCALE_SAMPLE_RE = re.compile(
-    r"^\s*'?(zh-CN|zh-TW|ja|ko)'?:\s*`(.*?)`,",
-    re.DOTALL | re.MULTILINE,
-)
 LOCALE_OPT_RE = re.compile(
     r"code:\s*'(zh-CN|zh-TW|ja|ko)'[^}]*?short:\s*'([^']*)'[^}]*?label:\s*'([^']*)'",
     re.DOTALL,
 )
-CJK_PROMPT_BLOCK_RE = re.compile(r"cjkPrompt:\s*\{([^}]*)\}")
 FEATURE_SAMPLE_RE = re.compile(
     r"id:\s*'(cv9\d)'.*?sample:\s*'([^']*)'",
     re.DOTALL,
@@ -221,16 +256,26 @@ def collect_codepoints(text: str) -> set[int]:
     return {ord(ch) for ch in text if is_cjk_or_extended(ch)}
 
 
+def playground_codepoints(locale: str) -> set[int]:
+    # Markdown is localized. The other presets are shared by all locales.
+    paths = [PLAYGROUND_DIR / f"{locale}.md", *PLAYGROUND_DIR.glob("*.txt")]
+    return {
+        cp
+        for path in paths
+        for cp in collect_codepoints(path.read_text(encoding="utf-8"))
+    }
+
+
 def scan_locale_codepoints(i18n_stem: str) -> tuple[list[int], list[int]]:
     path = I18N_DIR / f"{i18n_stem}.ts"
     if not path.exists():
         return [], []
     content = path.read_text(encoding="utf-8")
     all_cps = sorted(collect_codepoints(content))
-    slogan_cps: set[int] = set()
-    for match in SLOGAN_FIELD_RE.finditer(content):
-        slogan_cps.update(collect_codepoints(match.group(1)))
-    return all_cps, sorted(slogan_cps)
+    italic_cps = playground_codepoints(i18n_stem)
+    for match in ITALIC_FIELD_RE.finditer(content):
+        italic_cps.update(collect_codepoints(match.group(1)))
+    return all_cps, sorted(italic_cps)
 
 
 def _log(message: str) -> None:
@@ -268,6 +313,17 @@ def scan_shared_codepoints() -> dict[str, list[int]]:
     buckets: dict[str, set[int]] = {"cn": set(), "tc": set(), "jp": set(), "kr": set()}
     consumed_files: set[Path] = set()
 
+    # Canvas chooses a specific regional family, so collect its glyphs explicitly
+    # instead of relying on the line-based classifier.
+    hero_glyphs_path = WEBSITE_DIR / "src" / "data" / "hero-cjk-glyphs.json"
+    hero_glyphs = json.loads(hero_glyphs_path.read_text(encoding="utf-8"))
+    for region, glyphs in hero_glyphs.items():
+        buckets[LOCALE_CODE_TO_REGION[region]].update(collect_codepoints(glyphs))
+    consumed_files.add(hero_glyphs_path.resolve())
+
+    for locale, _, region, _, _ in LOCALE_SPECS:
+        buckets[region].update(playground_codepoints(locale))
+
     # 1. Exact regional rows in CjkSection (samples.ts)
     samples_path = WEBSITE_DIR / "src" / "data" / "samples.ts"
     if samples_path.exists():
@@ -283,12 +339,6 @@ def scan_shared_codepoints() -> dict[str, list[int]]:
             ):
                 region = region_match.group(1)
                 buckets[region].update(collect_codepoints(region_match.group(2)))
-        # Regional Playground default samples
-        pg_block_match = PG_SAMPLES_BLOCK_RE.search(text)
-        if pg_block_match:
-            for pg_match in PG_LOCALE_SAMPLE_RE.finditer(pg_block_match.group(1)):
-                region = LOCALE_CODE_TO_REGION[pg_match.group(1)]
-                buckets[region].update(collect_codepoints(pg_match.group(2)))
         # Regional /choose preview samples (agent, markdown, code, terminal)
         choose_block_match = CHOOSE_SAMPLES_BLOCK_RE.search(text)
         if choose_block_match:
@@ -298,10 +348,7 @@ def scan_shared_codepoints() -> dict[str, list[int]]:
                 region = region_match.group(1)
                 buckets[region].update(collect_codepoints(region_match.group(2)))
         # Remaining CJK lines in samples.ts (e.g. markdown table labels, Latin-only preview)
-        without_rows = PG_SAMPLES_BLOCK_RE.sub(
-            "",
-            CJK_SCENE_BLOCK_RE.sub("", ALIGNMENT_ROW_RE.sub("", text)),
-        )
+        without_rows = CJK_SCENE_BLOCK_RE.sub("", ALIGNMENT_ROW_RE.sub("", text))
         without_rows = CHOOSE_SAMPLES_BLOCK_RE.sub(
             lambda m: CHOOSE_REGION_BLOCK_RE.sub("", m.group(1)),
             without_rows,
@@ -344,16 +391,6 @@ def scan_shared_codepoints() -> dict[str, list[int]]:
         for ch in ko_file.read_text(encoding="utf-8"):
             if is_cjk_or_extended(ch) and 0x4E00 <= ord(ch) <= 0x9FFF:
                 buckets["cn"].add(ord(ch))
-
-    # 4b. Consent dialog strings (cjkPrompt) reuse the shared regional subsets
-    # so the dialog renders in Maple Mono before the full locale subset downloads.
-    for i18n_stem, _slug, subdir, _prefix, _family_suffix in LOCALE_SPECS:
-        locale_path = I18N_DIR / f"{i18n_stem}.ts"
-        if not locale_path.exists():
-            continue
-        match = CJK_PROMPT_BLOCK_RE.search(locale_path.read_text(encoding="utf-8"))
-        if match:
-            buckets[subdir].update(collect_codepoints(match.group(1)))
 
     # 5. Any other non-i18n shared source files
     locale_files = {(I18N_DIR / f"{stem}.ts").resolve() for stem, *_ in LOCALE_SPECS}
@@ -669,8 +706,8 @@ def build_locale_subsets(
         "/* Auto-generated by website/scripts/build_fonts.py — do not edit manually. */"
     )
 
-    for i18n_stem, slug, subdir, prefix, _family_suffix in LOCALE_SPECS:
-        all_cps, slogan_cps = scan_locale_codepoints(i18n_stem)
+    for i18n_stem, slug, subdir, prefix, family_suffix in LOCALE_SPECS:
+        all_cps, italic_cps = scan_locale_codepoints(i18n_stem)
         shared_set = set(shared_by_region.get(subdir, ()))
         # Reuse glyphs already bundled in the regional shared subset so pages
         # never download duplicate CJK outlines across shared & locale subsets.
@@ -747,7 +784,7 @@ def build_locale_subsets(
 
         if not italic_src.exists():
             _warn(f"missing CJK Italic VF source: {italic_src}")
-        elif slogan_cps:
+        elif italic_cps:
             out_name = f"MapleMono-{prefix}-Italic-subset.woff2"
             var_names = [
                 f"MapleMono-{prefix}-{tag}-Italic-subset.woff2"
@@ -757,7 +794,7 @@ def build_locale_subsets(
             digest = _hash_payload(
                 {
                     "src": _file_sig(italic_src),
-                    "cps": slogan_cps,
+                    "cps": italic_cps,
                     "freeze": freeze_feat,
                     "variants": CJK_WIDTH_VARIANTS,
                 }
@@ -767,17 +804,17 @@ def build_locale_subsets(
                 supported = cached
                 size_kb = (OUT_DIR / out_name).stat().st_size / 1024
                 _log(
-                    f"  CACH {out_name} ({size_kb:.1f} KB, {len(supported)} glyphs, {slug} slogan italic VF)"
+                    f"  CACH {out_name} ({size_kb:.1f} KB, {len(supported)} glyphs, {slug} italic VF)"
                 )
             else:
                 dest = OUT_DIR / out_name
                 supported = subset_vf_font(
-                    italic_src, dest, slogan_cps, freeze_feature=freeze_feat
+                    italic_src, dest, italic_cps, freeze_feature=freeze_feat
                 )
                 if supported:
                     size_kb = dest.stat().st_size / 1024
                     _log(
-                        f"  CJK  {out_name} ({size_kb:.1f} KB, {len(supported)} glyphs, {slug} slogan italic VF)"
+                        f"  CJK  {out_name} ({size_kb:.1f} KB, {len(supported)} glyphs, {slug} italic VF)"
                     )
                     for variant_tag, target_width in CJK_WIDTH_VARIANTS:
                         var_name = (
@@ -790,26 +827,22 @@ def build_locale_subsets(
             if supported:
                 produced.add(out_name)
                 produced.update(var_names)
-                css_rules.append(
-                    emit_face_rule(
-                        "Maple Mono CJK Subset",
-                        out_name,
-                        "100 800",
-                        "italic",
-                        supported,
-                    )
-                )
-                for variant_tag, _target_width in CJK_WIDTH_VARIANTS:
-                    var_name = f"MapleMono-{prefix}-{variant_tag}-Italic-subset.woff2"
+                # An explicit Playground region precedes the locale fallback.
+                for family in (
+                    "Maple Mono CJK Subset",
+                    f"Maple Mono CJK {family_suffix}",
+                ):
                     css_rules.append(
-                        emit_face_rule(
-                            f"Maple Mono CJK Subset {variant_tag}",
-                            var_name,
-                            "100 800",
-                            "italic",
-                            supported,
-                        )
+                        emit_face_rule(family, out_name, "100 800", "italic", supported)
                     )
+                    for (tag, _), name in zip(
+                        CJK_WIDTH_VARIANTS, var_names, strict=True
+                    ):
+                        css_rules.append(
+                            emit_face_rule(
+                                f"{family} {tag}", name, "100 800", "italic", supported
+                            )
+                        )
 
         css_name = f"cjk-{slug}.css"
         css_path = OUT_DIR / css_name

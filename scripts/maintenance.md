@@ -61,7 +61,6 @@ Feature generation updates these tracked outputs:
 - `sources/MapleMono-*.ufo/features.fea` (when `--output` is the default `sources/features`, written without the banner; also written by `uv run task.py designspace` from the same generator)
 - `documentation/opentype-features.md`
 - `sources/schema.json` and the feature-freeze section in `config.json`
-- The moving-rule list in legacy `scripts/in_browser.py` (no longer used by `website/`)
 
 When deliberately adopting a new Nerd Font upstream release, build a base TTF first and run `uv run task.py nf`. The task checks the upstream release, updates `nerd_font.version` in `config.json`, downloads the matching patcher, and writes the three tracked NF base fonts under `sources/`. Use `uv run task.py nf --no-update` when the configured version is already correct and only the local NF outputs need rebuilding.
 
@@ -119,6 +118,8 @@ The task rebuilds the regular and italic variable bases, writes their standalone
 
    The Designspace files only point to the UFOs. The version lives in each UFO’s `fontinfo.plist` (`versionMajor` and `versionMinor`). These files are included in the release commit before the tag is created. For example, the next beta after `v8.0-beta.4` uses tag `v8.0-beta.5` and embedded version `Version 8.005`.
 
+The embedded version uses two minor digits and one revision digit: `8.9` starts at `8.090` and `8.10` at `8.100`. Each beta and its final release advance the revision. Revision 9 is reserved for finalization. The release menu omits unavailable bumps; after minor 99, start a new major version.
+
 ### Build and publish GitHub release assets
 
 The `Build All Formats and Release` workflow starts from a `v*` tag and runs the current single-matrix layout. The older split build workflow is not supported. It builds 12 profile/width bundles in parallel; each builds base outputs and all four CJK locales on the same runner. Default-width bundles produce 22 archives each; Narrow and Slim bundles produce 11 each. The final manifest still contains 176 archives, and the workflow creates a draft GitHub release with `uv run task.py publish release`.
@@ -130,7 +131,7 @@ Before handing off a release, verify the draft contains the generated release ma
 ## Native accelerator wheels and website deployment
 
 - **Native wheels (`build-font-wheel`)**: Pushing changes under `crates/maple-font-core/**`, `crates/maple-font-py/**`, `Cargo.toml`, `Cargo.lock`, or `.github/workflows/native-wheels.yml` on `variable` triggers **Build Native Accelerator Wheels**. It builds six `abi3-py313` wheels and replaces assets in place under the fixed `build-font-wheel` GitHub release tag (with a rolling `manifest.json`, never marked as latest). Local builds download the matching wheel on demand only for NF/CJK outputs (`MAPLE_NO_NATIVE=1` disables it and falls back to pure Python).
-- **Website & WASM (`/playground`)**: Pushing changes under `website/`, `crates/maple-font-core/`, `crates/maple-font-wasm/`, `sources/features/`, or `woff2/variable/` on `variable` triggers **Deploy Website to GitHub Pages**. It compiles `maple-font-wasm` with `wasm-opt -Oz` into `website/src/wasm/` (gitignored), builds font subsets (`website/scripts/build_fonts.py`), and runs `pnpm exec vite build --base=/maple-font/` with `website/scripts/prerender-server.ts` handling subpath SSR prerendering.
+- **Website & WASM (`/playground`)**: Pushing changes under `website/`, `crates/maple-font-core/`, `crates/maple-font-wasm/`, `sources/features/`, or `woff2/variable/` on `variable` triggers **Deploy Website to GitHub Pages**. It compiles `maple-font-wasm` with `wasm-opt -Oz` into `website/src/wasm/` (gitignored), builds font subsets (`website/scripts/build_fonts.py`), and runs `pnpm exec vite build` (emitting both `<route>.html` and `<route>/index.html` plus `.nojekyll`).
 
 ### Website scripts
 
@@ -138,7 +139,7 @@ Run commands from `website/` with Node.js 24 and pnpm. The TypeScript entry poin
 
 - `pnpm run build:fonts` runs `scripts/build_fonts.py` through uv. Missing CJK variable pairs are restored from local archives or downloaded and verified. The `GITHUB` environment variable takes precedence over `github_mirror` in the repository's `config.json`.
 - `pnpm run build:wasm` runs `scripts/build-wasm.ts`. `pnpm run fetch:releases` runs `scripts/fetch-release-assets.ts` to refresh the release snapshot.
-- Vite loads `scripts/repo-assets.ts` for the license, social preview and sitemap. `scripts/prerender-server.ts` adapts requests to the deployment base after the SSR bundle is built.
+- Vite loads `scripts/repo-assets.ts` for the license, social preview, sitemap, and `.nojekyll`.
 - After building fonts, run `node scripts/render.ts header.html` for the header or omit the filename for all showcase images. Set `CHROME_PATH` to the Chrome or Chromium executable if needed. The renderer writes HTML under `scripts/image-gen/` and images under `../resources/`. Edit `scripts/render.ts` and `scripts/image-gen/shared.css` to change the artwork.
 
 ## Validation baseline

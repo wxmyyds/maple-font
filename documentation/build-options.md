@@ -30,7 +30,7 @@ Maple Mono provides many fine-grained OpenType features. To reduce configuration
 2. `disable`: Remove these features from `cvXX` / `ssXX` / `zero`, so they remain inactive even if enabled manually.
 3. `ignore`: Keep the default behavior unchanged.
 
-On the command line, `--feat` enables and freezes the listed features, split by `,` (e.g. `--feat zero,cv01,ss07,ss08`).
+On the command line, `--feat` enables and freezes the listed features, split by `,` (e.g. `--feat zero,cv01,ss07,ss08`), and `--disable-feat` disables the listed features (e.g. `--disable-feat cv01,cv35`), overriding `--normal`, `--feat`, and `config.json`.
 
 The [Playground](https://font.subf.dev/en/playground) "Custom Build" button can also freeze OpenType features in the browser.
 
@@ -53,6 +53,27 @@ See the [OpenType feature generation guide](../scripts/feature/README.md) for im
 ## Ligatures and Tag Ligatures
 
 All ligatures are preserved by default (`--liga`). Pass `--no-liga` to remove all the ligatures; release packages built this way use the `NL` suffix. Pass `--remove-tag-liga`, or set `"remove_tag_liga": true` in `config.json`, to remove plain text tag ligatures like `[TODO]`.
+
+### Custom Tag Ligatures
+
+You can define custom tag ligatures directly in [`config.json`](../config.json) using the `"custom_tag"` array of `{ "source", "target" }` objects:
+
+```json
+{
+  "custom_tag": [
+    { "source": "_bug_", "target": "[bug]" },
+    { "source": "_noqa_", "target": "(noqa)" },
+    { "source": ":test:", "target": "<test>" }
+  ]
+}
+```
+
+Rules and limitations:
+- `source` and `target` must be non-empty strings of equal length.
+- `target` must start and end with tag delimiter characters `<`, `>`, `(`, `)`, `[`, `]`, with at least one ASCII letter (`A-Z`, `a-z`) in between (no delimiters in the middle).
+- Duplicate generated lookup names are rejected (for example, `_todo_` and `_TODO_` conflict because letter matching is case-insensitive).
+- Custom tags are generated inside `calt` by [`scripts/feature/calt/tag.py`](../scripts/feature/calt/tag.py) (`tag_custom`), so they are ignored when `"remove_tag_liga": true` or when `--apply-fea-file` is passed.
+- A custom tag inherits text color, does not optimize spacing, and may break when letter spacing is greater than zero; see [#381](https://github.com/subframe7536/maple-font/issues/381#issuecomment-2808022878).
 
 ## Infinite Arrow Ligatures
 

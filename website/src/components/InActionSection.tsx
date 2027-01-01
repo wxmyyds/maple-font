@@ -1,7 +1,7 @@
 import type { JSX } from '@solidjs/web'
-import { For, Show, createMemo, createSignal } from 'solid-js'
+import { For, Show, createMemo, createSignal, onSettled } from 'solid-js'
 
-import { cjkFontFamily, type FontWidth, widthFontFamily } from '../data/features'
+import { CJK_REGION_BY_LOCALE, cjkFontFamily, type FontWidth, widthFontFamily } from '../data/features'
 import {
   CJK_MIXED_SCENES,
   IN_ACTION_AGENT_TOOL_CALLS,
@@ -14,20 +14,78 @@ import { useSiteTheme } from '../hooks/use-theme.tsx'
 import { buildChoosePath, buildPlaygroundPath, useI18n } from '../i18n'
 import { buildHrefWithConfig, localeToDefaultCjk } from '../lib/font-config'
 import { CodeHighlight } from './CodeHighlight'
-import { PillTab, PillTabsList, SectionHeader, SegmentedControl, Slider, Switch, TabsPanel, TabsRoot } from './ui'
+import { PillTab, PillTabsList, SampleCardControls, SampleCardHeader, SectionHeader, SegmentedControl, Slider, Switch, TabsPanel, TabsRoot } from './ui'
 
-const CJK_REGION_BY_LOCALE: Record<string, 'CN' | 'TC' | 'JP' | 'KR'> = {
-  'zh-CN': 'CN',
-  'zh-TW': 'TC',
-  ja: 'JP',
-  ko: 'KR',
+interface SurfaceToggleButtonProps {
+  label: string
+  inverted: boolean
+  effectiveSurface: 'light' | 'dark'
+  onToggle: () => void
+  class?: string
 }
+
+function SurfaceToggleButton(props: SurfaceToggleButtonProps): JSX.Element {
+  return (
+    <button
+      type="button"
+      aria-label={props.label}
+      aria-pressed={props.inverted ? 'true' : 'false'}
+      title={props.label}
+      onClick={props.onToggle}
+      class={[
+        'size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors focus-visible:(outline-2 outline-accent outline-offset-2)',
+        props.inverted
+          ? 'border-accent/50 bg-accent-soft text-accent-ink'
+          : 'border-border-strong bg-surface text-muted hover:(border-ink/30 text-ink)',
+        props.class,
+      ]}
+    >
+      <span
+        class={[
+          props.effectiveSurface === 'dark' ? 'i-lucide-sun' : 'i-lucide-moon',
+          'text-sm',
+        ]}
+      />
+    </button>
+  )
+}
+
+const IN_ACTION_SCENE_KEY = 'maple-font:in-action-scene:v1'
+const VALID_IN_ACTION_SCENES: readonly InActionSceneId[] = [
+  'agent',
+  'editor',
+  'terminal',
+  'markdown',
+  'diff',
+]
 
 export function InActionSection(): JSX.Element {
   const { locale, t } = useI18n()
   const { theme } = useSiteTheme()
   const [scene, setScene] = createSignal<InActionSceneId>('agent')
   const [localInvert, setLocalInvert] = createSignal(false)
+
+  onSettled(() => {
+    if (typeof window === 'undefined') return
+    try {
+      const saved = window.sessionStorage.getItem(IN_ACTION_SCENE_KEY) as InActionSceneId | null
+      if (saved && VALID_IN_ACTION_SCENES.includes(saved)) {
+        setScene(saved)
+      }
+    } catch {
+      // Ignore storage access errors.
+    }
+  })
+
+  const selectScene = (next: InActionSceneId) => {
+    setScene(next)
+    if (typeof window === 'undefined') return
+    try {
+      window.sessionStorage.setItem(IN_ACTION_SCENE_KEY, next)
+    } catch {
+      // Ignore storage quota or privacy restrictions.
+    }
+  }
   const [weight, setWeight] = createSignal(400)
   const [width, setWidth] = createSignal<FontWidth>('default')
   const [ligatures, setLigatures] = createSignal(true)
@@ -52,7 +110,7 @@ export function InActionSection(): JSX.Element {
     const cjk = region ? `${cjkFontFamily(region, width())}, ` : ''
     const nf = scene() === 'terminal' ? '"Maple Preview NF", ' : ''
     return {
-      'font-family': `${nf}${cjk}${widthFontFamily(width())}`,
+      '--ff': `${nf}${cjk}${widthFontFamily(width())}`,
       'font-weight': String(weight()),
       'font-variation-settings': `"wght" ${weight()}`,
       'font-feature-settings': ligatures() ? '"calt" 1' : '"calt" 0',
@@ -86,6 +144,10 @@ export function InActionSection(): JSX.Element {
     setLocalInvert(false)
   }
 
+  const editorSample = createMemo(() =>
+    IN_ACTION_EDITOR_CODE.replace(/^\/\/.*$/m, t('inAction.editorComment')),
+  )
+
   const markdownSample = createMemo(() => {
     if (locale() === 'zh-CN') return `${IN_ACTION_MARKDOWN_CODE}\n\n${CJK_MIXED_SCENES.cn.table}`
     if (locale() === 'zh-TW') return `${IN_ACTION_MARKDOWN_CODE}\n\n${CJK_MIXED_SCENES.tc.table}`
@@ -97,21 +159,20 @@ export function InActionSection(): JSX.Element {
   return (
     <section id="in-action" class="editorial-section">
       <div class="section-shell space-y-8">
-        <div class="flex flex-wrap items-end justify-between gap-6">
+        <div class="text-rail-x flex flex-wrap items-end justify-between gap-4 sm:gap-6">
           <SectionHeader
+            inset={false}
             eyebrow={t('inAction.eyebrow')}
             title={t('inAction.title')}
-            copy={t('inAction.copy')}
-            copyClass="max-w-[54ch]"
           />
 
           <div class="inview-1 flex flex-wrap items-center gap-3">
-            <a href={playgroundHref()} class="pill-sage h-9 px-4 text-[12px]">
+            <a href={playgroundHref()} class="pill-accent-alt h-9 px-4 text-xs">
               <span>{t('inAction.openPlayground')}</span>
-              <span class="i-lucide-arrow-right text-[13px]" />
+              <span class="i-lucide-arrow-right text-sm" />
             </a>
-            <a href={chooseHref()} class="pill-primary h-9 px-4 text-[12px]">
-              <span class="i-lucide-download text-[13px]" />
+            <a href={chooseHref()} class="pill-secondary h-9 px-4 text-xs">
+              <span class="i-lucide-download text-sm" />
               <span>{t('inAction.getThisFont')}</span>
             </a>
           </div>
@@ -119,12 +180,13 @@ export function InActionSection(): JSX.Element {
 
         <TabsRoot
           value={scene()}
-          onValueChange={(val) => setScene(val as InActionSceneId)}
+          onValueChange={(val) => selectScene(val as InActionSceneId)}
           class="inview-2 specimen-card overflow-hidden"
         >
           {/* Row 1: Scene tabs + preview surface theme toggle */}
-          <div class="flex items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface-elevated)]/80 px-4 py-3 sm:px-6">
-            <div class="min-w-0 overflow-x-auto">
+          <SampleCardHeader class="flex-nowrap gap-2 sm:gap-3">
+            {/* Desktop optical alignment: pull pill track left (3px border/pad + 12px tab px = 15px) so label text aligns with the text rail */}
+            <div class="no-scrollbar min-w-0 flex-1 overflow-x-auto sm:-ml-[15px]">
               <PillTabsList>
                 <PillTab value="agent">{t('inAction.sceneAgent')}</PillTab>
                 <PillTab value="editor">{t('inAction.sceneEditor')}</PillTab>
@@ -134,127 +196,142 @@ export function InActionSection(): JSX.Element {
               </PillTabsList>
             </div>
 
-            <button
-              type="button"
-              aria-label={t('inAction.toggleSurface')}
-              aria-pressed={localInvert() ? 'true' : 'false'}
-              title={t('inAction.toggleSurface')}
-              onClick={() => setLocalInvert((v) => !v)}
-              class={[
-                'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors focus-visible:(outline-2 outline-[var(--accent)] outline-offset-2)',
-                localInvert()
-                  ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--muted)] hover:(border-[var(--ink)]/30 text-[var(--ink)])',
-              ]}
-            >
-              <span
-                class={[
-                  effectiveSurface() === 'dark' ? 'i-lucide-sun' : 'i-lucide-moon',
-                  'text-[14px]',
-                ]}
-              />
-            </button>
-          </div>
+            <SurfaceToggleButton
+              label={t('inAction.toggleSurface')}
+              inverted={localInvert()}
+              effectiveSurface={effectiveSurface()}
+              onToggle={() => setLocalInvert((v) => !v)}
+              class="hidden sm:inline-flex"
+            />
+          </SampleCardHeader>
 
           {/* Row 2: Live typography controls */}
-          <div class="flex flex-wrap items-center gap-x-6 gap-y-2.5 border-b border-[var(--border)] bg-[var(--surface)]/65 px-4 py-2.5 sm:px-6">
-            <div class="flex items-center gap-2.5">
-              <span class="font-mono text-[11.5px] font-medium text-[var(--muted)]">
+          <SampleCardControls layout="responsive-grid">
+            <div class="contents sm:flex sm:items-center sm:gap-2.5">
+              <span class="font-medium text-muted">
                 {t('specimen.weight')}
               </span>
-              <Slider
-                min={200}
-                max={700}
-                step={50}
-                value={weight()}
-                onValueChange={setWeight}
-                ariaLabel={t('specimen.weight')}
-                class="w-24 sm:w-28"
-              />
-              <span class="w-7 font-mono text-[11px] font-semibold tabular-nums text-[var(--ink)]">
-                {weight()}
-              </span>
+              <div class="flex min-w-0 items-center gap-2.5">
+                <Slider
+                  min={200}
+                  max={700}
+                  step={50}
+                  value={weight()}
+                  onValueChange={setWeight}
+                  tone="accent"
+                  ariaLabel={t('specimen.weight')}
+                  class="min-w-0 flex-1 sm:w-28 sm:flex-none"
+                />
+                <span class="w-8 shrink-0 text-right font-semibold tabular-nums text-ink sm:w-7 sm:text-left">
+                  {weight()}
+                </span>
+              </div>
             </div>
 
-            <div class="flex items-center gap-2.5">
-              <span class="font-mono text-[11.5px] font-medium text-[var(--muted)]">
+            <div class="contents sm:flex sm:items-center sm:gap-2.5">
+              <span class="font-medium text-muted">
                 {t('specimen.width')}
               </span>
               <SegmentedControl<FontWidth>
                 ariaLabel={t('specimen.width')}
                 value={width()}
                 onValueChange={setWidth}
+                class="w-full sm:w-auto"
                 options={[
-                  { value: 'default', label: t('specimen.widthDefault') },
-                  { value: 'narrow', label: t('specimen.widthNarrow') },
-                  { value: 'slim', label: t('specimen.widthSlim') },
+                  {
+                    value: 'default',
+                    label: t('specimen.widthDefault'),
+                    style: { '--ff': widthFontFamily('default') },
+                  },
+                  {
+                    value: 'narrow',
+                    label: t('specimen.widthNarrow'),
+                    style: { '--ff': widthFontFamily('narrow') },
+                  },
+                  {
+                    value: 'slim',
+                    label: t('specimen.widthSlim'),
+                    style: { '--ff': widthFontFamily('slim') },
+                  },
                 ]}
               />
             </div>
 
-            <label class="flex cursor-pointer items-center gap-2 font-mono text-[11.5px] font-medium text-[var(--muted)] select-none">
-              <Switch
-                checked={ligatures()}
-                onCheckedChange={setLigatures}
-                ariaLabel={t('specimen.ligatures')}
-                surface="surface"
-              />
-              <span>{t('specimen.ligatures')}</span>
-            </label>
+            <div class="col-span-2 flex items-center justify-between gap-3 pt-0.5 sm:contents">
+              <label class="flex cursor-pointer items-center gap-2 font-medium text-muted select-none">
+                <Switch
+                  checked={ligatures()}
+                  onCheckedChange={setLigatures}
+                  ariaLabel={t('specimen.ligatures')}
+                  surface="surface"
+                />
+                <span>{t('specimen.ligatures')}</span>
+              </label>
 
-            <Show when={hasCustomizations()}>
-              <button
-                type="button"
-                onClick={reset}
-                class="cursor-pointer font-mono text-[11.5px] text-[var(--subtle)] underline decoration-[var(--border-strong)] underline-offset-4 transition-colors hover:text-[var(--ink)]"
-              >
-                {t('playground.reset')}
-              </button>
-            </Show>
-          </div>
+              <div class="flex shrink-0 items-center gap-3 sm:contents">
+                <Show when={hasCustomizations()}>
+                  <button
+                    type="button"
+                    onClick={reset}
+                    class="cursor-pointer font-mono text-xs text-subtle underline decoration-border-strong underline-offset-4 transition-colors hover:text-ink sm:ml-auto"
+                  >
+                    {t('playground.reset')}
+                  </button>
+                </Show>
+
+                <SurfaceToggleButton
+                  label={t('inAction.toggleSurface')}
+                  inverted={localInvert()}
+                  effectiveSurface={effectiveSurface()}
+                  onToggle={() => setLocalInvert((v) => !v)}
+                  class="inline-flex sm:hidden"
+                />
+              </div>
+            </div>
+          </SampleCardControls>
 
           {/* Real-font rendered surface (scopes all light/dark CSS tokens independently) */}
           <div
             data-surface={effectiveSurface()}
-            class="bg-[var(--surface)] text-[var(--ink)] transition-colors"
+            class="bg-surface text-ink transition-colors"
           >
-            <TabsPanel value="agent" class="overflow-x-auto p-5 sm:p-7 [[hidden]]:hidden">
-              <div class="space-y-4 text-[13.5px] leading-[1.75] sm:text-[14.5px]" style={fontStyle()}>
+            <TabsPanel value="agent" class="card-px card-py overflow-x-auto [[hidden]]:hidden">
+              <div class="space-y-4 text-sm leading-relaxed" style={fontStyle()}>
                 {/* User prompt */}
                 <div class="flex items-start gap-2.5">
-                  <span class="shrink-0 font-bold text-[var(--accent)]">&gt;</span>
-                  <p class="m-0 font-medium text-[var(--ink)]">{t('inAction.agentPrompt')}</p>
+                  <span class="shrink-0 font-bold text-accent-ink">&gt;</span>
+                  <p class="m-0 font-medium text-ink">{t('inAction.agentPrompt')}</p>
                 </div>
 
                 {/* Expandable tool calls */}
-                <div class="space-y-1.5 border-l-2 border-[var(--border-strong)] pl-3.5">
+                <div class="space-y-1.5 border-l-2 border-border-strong pl-3.5">
                   <For each={IN_ACTION_AGENT_TOOL_CALLS}>
                     {(call) => {
                       const isOpen = () => expandedToolIds().has(call.id)
                       return (
-                        <div class="rounded-sm border border-[var(--border)] bg-[var(--surface-elevated)] transition-colors">
+                        <div class="rounded-sm border border-border bg-surface-elevated transition-colors">
                           <button
                             type="button"
                             aria-expanded={isOpen() ? 'true' : 'false'}
                             onClick={() => toggleToolCall(call.id)}
-                            class="flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-left transition-colors hover:bg-[var(--bg)]/50"
+                            class="flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-left transition-colors hover:bg-bg/50"
                           >
                             <span class="flex min-w-0 items-center gap-2">
                               <span
-                                class={['i-lucide-chevron-right shrink-0 text-[12px] text-[var(--subtle)] transition-transform', { 'rotate-90': isOpen() }]}
+                                class={['i-lucide-chevron-right shrink-0 text-xs text-subtle transition-transform', { 'rotate-90': isOpen() }]}
                               />
-                              <span class="shrink-0 font-semibold text-[var(--syn-func)]">
+                              <span class="shrink-0 font-semibold text-syn-func">
                                 {call.tool}
                               </span>
-                              <span class="truncate text-[var(--ink)]">{call.target}</span>
+                              <span class="truncate text-ink">{call.target}</span>
                             </span>
-                            <span class="shrink-0 text-[12px] text-[var(--subtle)]">
+                            <span class="shrink-0 text-xs text-subtle">
                               {call.summary}
                             </span>
                           </button>
                           <Show when={isOpen()}>
                             <pre
-                              class="m-0 overflow-x-auto border-t border-[var(--border)] bg-[var(--bg)]/75 px-3 py-2 text-[12.5px] leading-[1.65] text-[var(--muted)] transition-colors"
+                              class="m-0 overflow-x-auto border-t border-border bg-bg/75 px-3 py-2 text-xs leading-relaxed text-muted transition-colors"
                               style={fontStyle()}
                             >
                               {call.detail}
@@ -268,86 +345,86 @@ export function InActionSection(): JSX.Element {
 
                 {/* Assistant reply */}
                 <div class="space-y-1">
-                  <p class="m-0 text-[var(--ink)]">{t('inAction.agentReply')}</p>
-                  <p class="m-0 font-semibold text-[var(--syn-string)]">
+                  <p class="m-0 text-ink">{t('inAction.agentReply')}</p>
+                  <p class="m-0 font-semibold text-syn-string">
                     ✓ 14 focus tests passed (0.38s) · Escape &amp; backdrop restore trigger focus
                   </p>
                 </div>
               </div>
             </TabsPanel>
 
-            <TabsPanel value="editor" class="overflow-x-auto p-5 sm:p-7 [[hidden]]:hidden">
+            <TabsPanel value="editor" class="card-px card-py overflow-x-auto [[hidden]]:hidden">
               <CodeHighlight
-                code={IN_ACTION_EDITOR_CODE}
+                code={editorSample()}
                 showLineNumbers
-                class="text-[13.5px] leading-[1.78] sm:text-[14.5px]"
+                class="text-sm leading-relaxed"
                 style={fontStyle()}
               />
             </TabsPanel>
 
-            <TabsPanel value="terminal" class="overflow-x-auto p-5 sm:p-7 [[hidden]]:hidden">
+            <TabsPanel value="terminal" class="card-px card-py overflow-x-auto [[hidden]]:hidden">
               <pre
-                class="m-0 whitespace-pre text-[13px] leading-[1.72] sm:text-[14px]"
+                class="m-0 whitespace-pre text-sm leading-relaxed"
                 style={fontStyle()}
               >
-                <span class="font-semibold text-[var(--syn-type)]">subf</span>
-                <span class="text-[var(--muted)]"> in </span>
-                <span class="font-semibold text-[var(--syn-func)]">{'\uf07b maple-font'}</span>
-                <span class="text-[var(--muted)]"> on </span>
-                <span class="font-semibold text-[var(--syn-string)]">{'\uea68 variable'}</span>
+                <span class="font-semibold text-syn-type">subf</span>
+                <span class="text-muted"> in </span>
+                <span class="font-semibold text-syn-func">{'\uf07b maple-font'}</span>
+                <span class="text-muted"> on </span>
+                <span class="font-semibold text-syn-string">{'\uea68 variable'}</span>
                 {'\n'}
-                <span class="font-bold text-[var(--syn-string)]">&gt;</span>{' '}
+                <span class="font-bold text-syn-string">&gt;</span>{' '}
                 <span>pnpm test dialog.focus.test.ts</span>
                 {'\n'}
-                <span class="text-[var(--syn-string)]">{'\uf00c'}</span>{' '}
+                <span class="text-syn-string">{'\uf00c'}</span>{' '}
                 <span>restores trigger focus on Escape</span>
-                <span class="text-[var(--subtle)]">  (18ms)</span>
+                <span class="text-subtle">  (18ms)</span>
                 {'\n'}
-                <span class="text-[var(--syn-string)]">{'\uf00c'}</span>{' '}
+                <span class="text-syn-string">{'\uf00c'}</span>{' '}
                 <span>14 passed (0.38s)</span>
                 {'\n\n'}
-                <span class="font-bold text-[var(--syn-string)]">&gt;</span>{' '}
+                <span class="font-bold text-syn-string">&gt;</span>{' '}
                 <span>git status --short</span>
                 {'\n'}
-                <span class="text-[var(--syn-type)]"> M </span>
+                <span class="text-syn-type"> M </span>
                 <span>{'\ue628 src/components/dialog.tsx'}</span>
                 {'\n'}
-                <span class="text-[var(--syn-string)]"> A </span>
+                <span class="text-syn-string"> A </span>
                 <span>{'\ue628 src/components/dialog.focus.test.ts'}</span>
                 {'\n'}
-                <span class="text-[var(--syn-func)]"> M </span>
+                <span class="text-syn-func"> M </span>
                 <span>{'\ue609 docs/dialog-focus.md'}</span>
               </pre>
             </TabsPanel>
 
-            <TabsPanel value="markdown" class="overflow-x-auto p-5 sm:p-7 [[hidden]]:hidden">
+            <TabsPanel value="markdown" class="card-px card-py overflow-x-auto [[hidden]]:hidden">
               <CodeHighlight
                 code={markdownSample()}
                 lang="markdown"
-                class="text-[13.5px] leading-[1.78] sm:text-[14.5px]"
+                class="text-sm leading-relaxed"
                 style={fontStyle()}
               />
             </TabsPanel>
 
-            <TabsPanel value="diff" class="overflow-x-auto py-4 [[hidden]]:hidden">
+            <TabsPanel value="diff" class="overflow-x-auto py-5 sm:py-6 [[hidden]]:hidden">
               <pre
-                class="m-0 whitespace-pre text-[13px] leading-[1.75] sm:text-[14px]"
+                class="m-0 whitespace-pre text-sm leading-relaxed"
                 style={fontStyle()}
               >
                 <For each={IN_ACTION_DIFF_LINES}>
                   {(line) => (
                     <div
                       class={[
-                        'flex min-w-max px-4 sm:px-6',
+                        'card-px flex min-w-max',
                         {
-                          'bg-[var(--diff-normal-bg)]': line.kind === 'add',
-                          'bg-[var(--diff-default-bg)]': line.kind === 'del',
+                          'bg-diff-normal-bg': line.kind === 'add',
+                          'bg-diff-default-bg': line.kind === 'del',
                         },
                       ]}
                     >
                       <span
                         aria-hidden="true"
-                        class="mr-3 w-12 shrink-0 select-none text-[var(--subtle)]"
+                        class="mr-3 w-12 shrink-0 select-none text-subtle"
                       >
                         {line.oldNum.padStart(2, ' ')} {line.newNum.padStart(2, ' ')}
                       </span>
@@ -355,10 +432,10 @@ export function InActionSection(): JSX.Element {
                         class={[
                           'mr-2 select-none font-bold',
                           line.kind === 'add'
-                            ? 'text-[var(--syn-string)]'
+                            ? 'text-syn-string'
                             : line.kind === 'del'
-                              ? 'text-[var(--syn-keyword)]'
-                              : 'text-[var(--subtle)]',
+                              ? 'text-syn-keyword'
+                              : 'text-subtle',
                         ]}
                       >
                         {line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '}

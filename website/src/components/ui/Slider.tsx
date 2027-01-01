@@ -7,11 +7,26 @@ export interface SliderProps {
   step?: number
   value: number
   onValueChange: (value: number) => void
+  tone?: 'accent' | 'accent-alt'
   ariaLabel?: string
   class?: string
 }
 
+const INDICATOR_CLASS: Record<NonNullable<SliderProps['tone']>, string> = {
+  accent: 'rounded-full bg-accent',
+  'accent-alt': 'rounded-full bg-accent-alt',
+}
+
+const THUMB_CLASS: Record<NonNullable<SliderProps['tone']>, string> = {
+  accent:
+    'size-3.5 cursor-grab rounded-full border border-accent bg-surface-elevated shadow-sm active:cursor-grabbing focus-visible:(outline-2 outline-accent outline-offset-2)',
+  'accent-alt':
+    'size-3.5 cursor-grab rounded-full border border-accent-alt bg-surface-elevated shadow-sm active:cursor-grabbing focus-visible:(outline-2 outline-accent-alt outline-offset-2)',
+}
+
 export function Slider(props: SliderProps): JSX.Element {
+  const tone = () => props.tone ?? 'accent-alt'
+
   return (
     <BraceSlider.Root
       min={props.min}
@@ -25,11 +40,11 @@ export function Slider(props: SliderProps): JSX.Element {
       class={props.class}
     >
       <BraceSlider.Control class="flex touch-none items-center py-2 select-none">
-        <BraceSlider.Track class="relative h-[2px] w-full rounded-full bg-[var(--border-strong)]">
-          <BraceSlider.Indicator class="rounded-full bg-[var(--accent)]" />
+        <BraceSlider.Track class="relative h-[2px] w-full rounded-full bg-border-strong">
+          <BraceSlider.Indicator class={INDICATOR_CLASS[tone()]} />
           <BraceSlider.Thumb
             aria-label={props.ariaLabel}
-            class="size-3.5 cursor-grab rounded-full border border-[var(--accent)] bg-[var(--surface-elevated)] shadow-sm active:cursor-grabbing focus-visible:(outline-2 outline-[var(--accent)] outline-offset-2)"
+            class={THUMB_CLASS[tone()]}
           />
         </BraceSlider.Track>
       </BraceSlider.Control>

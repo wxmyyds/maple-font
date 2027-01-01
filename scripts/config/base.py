@@ -18,6 +18,7 @@ from scripts.config.normalize import (
     normalize_feature_freeze,
     serialize_codepoint_alias,
 )
+from scripts.feature.catalog import LIGATURE_FEATURES, TAG_LIGATURE_FEATURES
 from scripts.font_ops.nerd_font import NerdFontVariant
 
 if TYPE_CHECKING:
@@ -41,16 +42,29 @@ class BuildBehaviorConfig:
     use_cjk_both: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class CustomTagConfig:
+    source: str
+    target: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"source": self.source, "target": self.target}
+
+
 @dataclass(slots=True)
 class FeatureBuildConfig:
     normal: bool = False
     standard_zero: bool = False
     legacy_thin_weight_class: bool = False
     feat: list[str] = field(default_factory=list)
+    disable_feat: list[str] = field(default_factory=list)
+    # Features enabled only by `--normal`, not by `--feat` or config.json.
+    normal_implied: list[str] = field(default_factory=list)
     hinted: bool = True
     liga: bool = True
     infinite_arrow: bool = True
     remove_tag_liga: bool = False
+    custom_tag: list[CustomTagConfig] = field(default_factory=list)
     line_height: float = 1.0
     width: str = "default"
 
@@ -301,6 +315,10 @@ class ResolvedConfig:
         return self.feature.remove_tag_liga
 
     @property
+    def custom_tag(self) -> list[CustomTagConfig]:
+        return self.feature.custom_tag
+
+    @property
     def line_height(self) -> float:
         return self.feature.line_height
 
@@ -340,11 +358,39 @@ class ResolvedConfig:
     def github_mirror(self) -> str:
         return self.metrics.github_mirror
 
+    def effective_feature_freeze(self) -> dict[str, str]:
+        """Return the normalized freeze states after ligature removal.
+
+        ``--no-liga`` removes every ligature feature and ``--remove-tag-liga``
+        the tag ones, except with ``--apply-fea-file``, which uses the file as
+        it is. A feature the user froze on (``--feat`` or ``feature_freeze``)
+        is kept, so an explicit choice wins over the removal. Sets that only
+        ``--normal`` enables count as removable. GSUB generation, font names
+        and build logs all read this one result.
+
+        Features that only select glyphs made by ``calt`` need no handling:
+        they become no-ops once ``calt`` is empty. Editors that turn ``calt``
+        off in the default font still get the ligatures when the user turns a
+        set on; that runtime behavior is unchanged.
+        """
+        freeze = normalize_feature_freeze(self.feature_freeze, self.enable_ligature)
+        removed: tuple[str, ...] = ()
+        if not self.enable_ligature:
+            removed = LIGATURE_FEATURES
+        elif self.remove_tag_liga and not self.apply_fea_file:
+            removed = TAG_LIGATURE_FEATURES
+        for tag in removed:
+            if freeze.get(tag) != "1" or tag in self.feature.normal_implied:
+                freeze[tag] = "-1"
+        return freeze
+
     @property
     def freeze_config_str(self) -> str:
-        return format_freeze_config(
-            normalize_feature_freeze(self.feature_freeze, self.enable_ligature)
-        )
+        suffix = format_freeze_config(self.effective_feature_freeze())
+        # Disabling ss03 alone keeps the default tag lookups in calt.
+        if self.enable_ligature and self.remove_tag_liga and not self.apply_fea_file:
+            suffix += "NoTagLiga;"
+        return suffix
 
     def get_target_width(self) -> int:
         return WIDTH_MAP.get(self.width, WIDTH_MAP["default"])
@@ -459,6 +505,7 @@ class ResolvedConfig:
             "use_hinted": self.use_hinted,
             "ligature": self.enable_ligature,
             "remove_tag_liga": self.remove_tag_liga,
+            "custom_tag": [entry.to_dict() for entry in self.custom_tag],
             "infinite_arrow": self.infinite_arrow,
             "standard_zero": self.feature.standard_zero,
             "weight_mapping": dict(self.weight_mapping),
@@ -479,6 +526,7 @@ __all__ = [
     "CJKCommonBuildOptions",
     "CJKLocaleSelection",
     "CustomCJKEntryConfig",
+    "CustomTagConfig",
     "FeatureBuildConfig",
     "NerdFontBuildConfig",
     "ResolvedCJKBuildEntry",
