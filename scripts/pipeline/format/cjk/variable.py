@@ -3,7 +3,6 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
@@ -20,7 +19,6 @@ from scripts.font_ops.names import (
 )
 from scripts.font_ops.transform.glyph import reduce_glyph_side_bearings
 from scripts.font_ops.variable import (
-    drop_font_tables,
     freeze_variable_gsub_features,
     merge_masters_into_vf,
     merge_masters_into_vf_from_paths,
@@ -41,6 +39,7 @@ from scripts.pipeline.format.nerd_font.source import (
     nerd_font_variable_source_path,
 )
 from scripts.pipeline.paths import OUT, feature_path, read_glyph_aliases, variable_paths
+from scripts.utils.files import TEMP_DIR, staging_dir
 from scripts.utils.logging import (
     TaskName,
     log_task,
@@ -65,6 +64,7 @@ class CJKVariableMergeJob:
     output_dir: str
     is_italic: bool
     locale_suffix: str
+    is_nf: bool
     merge_nerd_font: bool
     is_proportional: bool
 
@@ -239,13 +239,13 @@ def _apply_cjk_variable_features(
                 cn_feat_font["name"] = deepcopy(merged_font["name"])
             addOpenTypeFeaturesFromString(cn_feat_font, fea_source)
             if "GSUB" in cn_feat_font:
-                _merge_gsub_table(merged_font, cn_feat_font)
-                if "name" in cn_feat_font:
-                    merged_font["name"] = cn_feat_font["name"]
                 if freeze_tags:
                     freeze_variable_gsub_features(
                         merged_font, cn_feat_font, freeze_tags
                     )
+                _merge_gsub_table(merged_font, cn_feat_font)
+                if "name" in cn_feat_font:
+                    merged_font["name"] = cn_feat_font["name"]
         finally:
             cn_feat_font.close()
 
@@ -273,6 +273,7 @@ def _merge_cjk_variable_font_job(job: CJKVariableMergeJob) -> Path:
             job.locale_suffix,
             nerd_font,
             nerd_font_path=nerd_font_path,
+            is_nf=job.is_nf,
             is_proportional=job.is_proportional,
         )
     finally:
@@ -306,8 +307,9 @@ def _profile_jobs(
             output_dir=str(layout[out.name]),
             is_italic=is_italic,
             locale_suffix=out.locale,
+            is_nf=out.nf,
             merge_nerd_font=out.nf and not reuse_nf_variable,
-            is_proportional=out.nf and nf_variant.suffix == "Propo",
+            is_proportional=out.is_nf_propo,
         )
         for is_italic, core_path, cjk_path in zip(
             (False, True), core_paths, base_variable_paths, strict=True
@@ -326,6 +328,7 @@ def _merge_cjk_variable_font(
     nerd_font,
     *,
     nerd_font_path: Path | None = None,
+    is_nf: bool,
     is_proportional: bool,
 ) -> Path:
     if not base_path.exists():
@@ -338,8 +341,8 @@ def _merge_cjk_variable_font(
             base_path, extra_path, align_cjk_wght_axis=True
         )
     elif nerd_font_path is not None:
-        with TemporaryDirectory(dir=output_dir) as tmp:
-            nf_merged_path = Path(tmp) / "nf-base.ttf"
+        with staging_dir(TEMP_DIR / "cjk" / f"nf-merge-{base_path.stem}") as tmp:
+            nf_merged_path = tmp / "nf-base.ttf"
             _, nf_added, nf_added_codepoints = merge_masters_into_vf_from_paths(
                 base_path,
                 nerd_font_path,
@@ -380,7 +383,7 @@ def _merge_cjk_variable_font(
             narrow=entry.common_options.narrow,
         )
         postscript_prefix = _update_cjk_variable_names(
-            merged_font, entry, font_config, locale_suffix, is_italic
+            merged_font, entry, font_config, locale_suffix, is_italic, is_nf
         )
         suffix = "-Italic" if is_italic else ""
         output_path = output_dir / f"{postscript_prefix}{suffix}[wght].ttf"
@@ -447,7 +450,6 @@ def _postprocess_cjk_variable_font(
             panose = merged_font.table("OS/2").panose
             panose.bProportion = 0
             panose.bSpacing = 0
-    drop_font_tables(merged_font, ("HVAR", "VVAR"))
 
 
 def _update_cjk_variable_names(
@@ -456,6 +458,7 @@ def _update_cjk_variable_names(
     font_config: ResolvedConfig,
     locale_suffix: str,
     is_italic: bool,
+    is_nf: bool,
 ) -> str:
     nf_variant = font_config.get_nf_variant()
     nf_prefix = f"{nf_variant.directory_name}-"
@@ -479,6 +482,7 @@ def _update_cjk_variable_names(
         is_skip_subfamily=True,
         narrow=False,
         variable=True,
+        nerd_font=is_nf,
     )
     normalize_googlefonts_variable_names(merged_font, italic=is_italic)
     apply_cjk_meta_table(merged_font, *resolve_cjk_meta_params(entry))

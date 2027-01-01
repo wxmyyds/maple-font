@@ -58,14 +58,21 @@ ${body}
 function toneClass(tone?: ArrowToken['tone']): string {
   if (tone === 'muted') return ' m'
   if (tone === 'accent') return ' a'
-  if (tone === 'sage') return ' s'
+  if (tone === 'accent-alt') return ' s'
   return ''
+}
+
+const HEADER_LIGATURE_TONES: Readonly<Record<string, string>> = {
+  '<==': 'lig-a',
+  '&&': 'lig-b',
+  '||': 'lig-a',
+  '-->': 'lig-b',
 }
 
 function renderHeaderHtml(): string {
   const ligatures = HEADER_LIGATURES.map((tok) => {
-    const cls = tok.tone === 'accent' ? ' class="hi"' : tok.tone === 'sage' ? ' class="sg"' : ''
-    return `      <span${cls}>${escapeHtml(tok.text)}</span>`
+    const cls = HEADER_LIGATURE_TONES[tok.text]
+    return `      <span${cls ? ` class="${cls}"` : ''}>${escapeHtml(tok.text)}</span>`
   }).join('\n')
 
   const tags = HEADER_TAGS.map((tag) => `      <span>${escapeHtml(tag)}</span>`).join(
@@ -74,25 +81,26 @@ function renderHeaderHtml(): string {
 
   return wrapDoc(
     `    .canvas {
-      padding: 86px 96px 76px;
+      padding: 84px 96px;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
+      justify-content: center;
+      gap: 54px;
+      font-feature-settings: 'calt' 1, 'ss07' 1;
     }
 
     .query-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 48px;
-      margin-top: 26px;
+      gap: 56px;
     }
 
     .sql {
       flex: 0 0 auto;
-      font-size: 38px;
+      font-size: 34px;
       font-weight: 500;
-      line-height: 1.56;
+      line-height: 1.54;
       letter-spacing: -0.015em;
       white-space: pre;
     }
@@ -112,32 +120,31 @@ function renderHeaderHtml(): string {
       border: 2px solid var(--border-strong);
       border-radius: 16px;
       background: rgba(29, 27, 24, 0.72);
-      padding: 46px 36px 40px;
+      padding: 40px 32px 34px;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24);
     }
 
     .result-label {
       position: absolute;
-      top: -16px;
+      top: -15px;
       left: 24px;
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 3px 14px;
+      padding: 3px 12px;
       border-radius: 9999px;
-      border: 1px solid var(--border-strong);
+      border: 2px solid var(--border-strong);
       background: var(--surface);
-      font-size: 17px;
+      font-size: 15px;
       font-weight: 600;
       letter-spacing: 0.12em;
       color: var(--muted);
     }
 
     .result-text {
-      font-size: 31px;
+      font-size: 28px;
       font-style: italic;
       font-weight: 600;
       line-height: 1.3;
@@ -159,31 +166,27 @@ function renderHeaderHtml(): string {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 28px 4px;
-      border-top: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
-      font-size: 32px;
-      color: var(--subtle);
+      padding: 12px 10px;
+      font-size: 34px;
+      color: #c2bab0;
     }
 
-    .ligatures .hi { color: var(--accent); }
-    .ligatures .sg { color: var(--sage); }
+    .lig-a { color: var(--syn-keyword); }
+    .lig-b { color: var(--syn-string); }
 
     .features {
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 24px;
-      font-size: 26px;
+      gap: 28px;
+      font-size: 24px;
       font-weight: 450;
-      letter-spacing: 0.01em;
+      letter-spacing: 0.02em;
       color: var(--muted);
     }
 
     .sep { color: #524b42; }`,
     `  <div class="canvas">
-    <div class="frame"></div>
-
     <div class="query-row">
       <div class="sql"><span class="kw">SELECT</span> <span class="type">maple-font</span>
 <span class="kw">FROM</span> <span class="fn">subframe7536</span>
@@ -244,7 +247,7 @@ function renderCjkHtml(): string {
       color: var(--muted);
     }
 
-    .eyebrow .dot { background: var(--sage); }
+    .eyebrow .dot { background: var(--accent-alt); }
     .ratio { font-size: 16px; color: var(--subtle); }
 
     .card {
@@ -326,7 +329,7 @@ function renderArrowsHtml(): string {
       color: var(--muted);
     }
 
-    .eyebrow .dot { background: var(--sage); }
+    .eyebrow .dot { background: var(--accent-alt); }
     .hint { font-size: 16px; color: var(--subtle); }
 
     .card {
@@ -348,7 +351,7 @@ function renderArrowsHtml(): string {
     .tok { white-space: nowrap; color: var(--ink); }
     .m { color: var(--muted); }
     .a { color: var(--accent); }
-    .s { color: var(--sage); }`,
+    .s { color: var(--accent-alt); }`,
     `  <div class="canvas">
     <div class="frame"></div>
 
@@ -528,7 +531,7 @@ function renderWidthsHtml(): string {
     }
 
     .default { --line-color: rgba(143, 166, 142, 0.75); }
-    .default .name { color: var(--sage); }
+    .default .name { color: var(--accent-alt); }
     .default .sample { font-family: 'Maple Mono VF', monospace; }
 
     .narrow { --line-color: rgba(130, 178, 217, 0.75); }

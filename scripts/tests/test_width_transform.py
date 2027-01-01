@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.misc.transform import Transform
@@ -26,9 +27,14 @@ from scripts.font_ops.transform.glyph import (
     scale_ufo_width,
     smart_change_width,
 )
-from scripts.pipeline.format.cjk.postprocess import apply_cjk_metrics
+from scripts.pipeline.format.cjk.postprocess import (
+    _finalize_cjk_width_metadata,
+    apply_cjk_metrics,
+)
 from scripts.pipeline.format.cjk.variable import _postprocess_cjk_variable_font
-from scripts.tests.helpers import scratch
+from scripts.pipeline.selection import cjk_outputs
+from scripts.tests.cjk_fixture import write_tiny_cjk_vf
+from scripts.tests.helpers import resolve, scratch
 
 
 def _rect_glyph(x0: int, y0: int, x1: int, y1: int) -> Glyph:
@@ -248,6 +254,21 @@ class TestScaleUfoWidth(unittest.TestCase):
 
 
 class TestAvgCharWidthAndCjk(unittest.TestCase):
+    def test_nf_propo_does_not_change_plain_cjk_pitch(self) -> None:
+        cfg = resolve("--cjk", "cn", "--nf-propo", "--cjk-both")
+        nf, plain = cjk_outputs(cfg)
+        for output, fixed in ((nf, False), (plain, True)):
+            with _build_test_ttfont(
+                {".notdef": Glyph()}, {".notdef": (600, 0)}
+            ) as font:
+                font.table("post").isFixedPitch = True
+                font.table("OS/2").panose.bProportion = 9
+                _finalize_cjk_width_metadata(font, cfg, is_nf_propo=output.is_nf_propo)
+                self.assertEqual(font.table("post").isFixedPitch, fixed)
+                self.assertEqual(
+                    font.table("OS/2").panose.bProportion, 9 if fixed else 0
+                )
+
     def test_change_glyph_width_or_scale_updates_cjk_width(self) -> None:
         font = _build_test_ttfont(
             {
@@ -265,6 +286,68 @@ class TestAvgCharWidthAndCjk(unittest.TestCase):
         self.assertEqual(font["hmtx"]["uni4E00"], (1000, 0))
         self.assertEqual(font["glyf"]["uni4E00"].xMin, 0)
         self.assertEqual(font["glyf"]["uni4E00"].xMax, 1000)
+
+    @patch(
+        "scripts.font_ops.transform.cjk._try_native_change_glyph_width_or_scale",
+        return_value=False,
+    )
+    def test_cjk_unmatched_composite_keeps_its_outline(self, _native: object) -> None:
+        font = _build_test_ttfont(
+            {
+                ".notdef": Glyph(),
+                "base": _rect_glyph(30, 0, 80, 50),
+                "mark": _rect_glyph(10, 0, 30, 40),
+                "marked": _composite_glyph([("mark", 0, 0, None)]),
+                "unmatched": _composite_glyph([("base", 20, 0, None)]),
+                "nested": _composite_glyph([("unmatched", 10, 0, None)]),
+            },
+            {
+                ".notdef": (500, 0),
+                "base": (1000, 30),
+                "mark": (0, 10),
+                "marked": (500, 10),
+                "unmatched": (500, 45),
+                "nested": (500, 55),
+            },
+        )
+        glyf = font["glyf"]
+        before = {
+            name: list(glyf[name].getCoordinates(glyf)[0])
+            for name in ("unmatched", "nested", "marked")
+        }
+        change_glyph_width_or_scale(
+            font, 1000, 1200, (1.0, 1.0), special_names=["mark"]
+        )
+        self.assertEqual(glyf["mark"].xMin, 12)
+        self.assertEqual(glyf["base"].xMin, 130)
+        for name, points in before.items():
+            self.assertEqual(list(glyf[name].getCoordinates(glyf)[0]), points)
+        self.assertEqual(font["hmtx"]["unmatched"], (500, 45))
+        self.assertEqual(font["hmtx"]["nested"], (500, 55))
+
+    @patch(
+        "scripts.font_ops.transform.cjk._try_native_change_glyph_width_or_scale",
+        return_value=False,
+    )
+    def test_cjk_rejects_gvar_and_scales_zero_width_special_glyphs(
+        self, _native: object
+    ) -> None:
+        font = _build_test_ttfont(
+            {".notdef": Glyph(), "sp": _rect_glyph(10, 0, 110, 100)},
+            {".notdef": (500, 0), "sp": (0, 10)},
+        )
+        change_glyph_width_or_scale(font, 1000, 1200, (1.0, 1.0), special_names=["sp"])
+        self.assertEqual(font["glyf"]["sp"].xMin, 12)
+        self.assertEqual(font["glyf"]["sp"].xMax, 132)
+
+        with scratch() as tmp:
+            vf_path = Path(tmp) / "vf.ttf"
+            write_tiny_cjk_vf(vf_path, light_x=50, regular_x=100, bold_x=150)
+            with (
+                TTFont(vf_path) as vf,
+                self.assertRaisesRegex(ValueError, "instantiate the variable font"),
+            ):
+                change_glyph_width_or_scale(vf, 1000, 1200, (0.9, 1.0))
 
     def test_x_avg_char_width_uses_cell_width(self) -> None:
         cfg = ResolvedConfig(

@@ -1,8 +1,13 @@
 import type { JSX } from '@solidjs/web'
-import { Show, createEffect, createSignal } from 'solid-js'
+import { For, Show, createEffect, createSignal } from 'solid-js'
 
 import { MAPLE_WORDMARK_PATH, MAPLE_WORDMARK_VIEWBOX } from '../data/wordmark-path'
-import { CURTAIN_TYPE_SPEED_MS, useFontStatus } from '../hooks/use-font-ready.tsx'
+import {
+  CURTAIN_TYPE_SPEED_MS,
+  LOCALE_CURTAIN_EXIT_MS,
+  type FontLoadingPhase,
+  useFontStatus,
+} from '../hooks/use-font-ready.tsx'
 import { useI18n } from '../i18n'
 import { TypewriterText } from './TypewriterText'
 
@@ -12,13 +17,24 @@ const CHAR_FLY_DURATION_MS = 620
 const CHAR_FLY_STAGGER_MS = 32
 
 export function FontLoadingCurtain(): JSX.Element {
-  const { phase, progress, retry } = useFontStatus()
+  const { phase, progress, retry, localeCurtain, cjkProgress } = useFontStatus()
   const { t } = useI18n()
   let typedWrapRef: HTMLDivElement | undefined
 
   const [flyDelta, setFlyDelta] = createSignal<{ dx: number; dy: number }>({ dx: 0, dy: 0 })
   const [flyActive, setFlyActive] = createSignal(false)
   const [flyHidden, setFlyHidden] = createSignal(false)
+
+  const isLocaleMode = () => localeCurtain() !== 'idle'
+  const activePhase = (): FontLoadingPhase => {
+    const lc = localeCurtain()
+    if (lc === 'loading') return 'loading'
+    if (lc === 'failed') return 'failed'
+    if (lc === 'exiting') return 'fadingOut'
+    return phase()
+  }
+  const activeProgress = () => (isLocaleMode() ? cjkProgress().percent : progress())
+  const veilFading = () => phase() === 'flying' || localeCurtain() === 'exiting'
 
   createEffect(
     () => phase(),
@@ -114,32 +130,38 @@ export function FontLoadingCurtain(): JSX.Element {
     }
   }
 
-  const showOutline = () => phase() === 'loading' || phase() === 'fadingOut' || phase() === 'failed'
-  const showTyped = () => phase() === 'typing' || phase() === 'flying'
+  const showOutline = () =>
+    activePhase() === 'loading' || activePhase() === 'fadingOut' || activePhase() === 'failed'
+  const showTyped = () => !isLocaleMode() && (phase() === 'typing' || phase() === 'flying')
 
   return (
-    <Show when={phase() !== 'done'}>
+    <Show when={activePhase() !== 'done'}>
       <div
-        aria-hidden={phase() === 'failed' ? 'false' : 'true'}
+        aria-hidden={activePhase() === 'failed' ? 'false' : 'true'}
         class="maple-curtain pointer-events-auto fixed inset-0 z-50"
-        data-phase={phase()}
+        data-phase={activePhase()}
       >
-        {/* Background veil fades out smoothly only after Maple Mono finishes typing */}
+        {/* Background veil fades out smoothly only after Maple Mono finishes typing (or CJK finishes loading) */}
         <div
+          style={
+            isLocaleMode()
+              ? { 'transition-duration': `${LOCALE_CURTAIN_EXIT_MS}ms` }
+              : undefined
+          }
           class={[
-            'fixed inset-0 bg-[var(--bg)] transition-opacity duration-[920ms] ease-out',
-            phase() === 'flying' ? 'pointer-events-none opacity-0' : 'opacity-100',
+            'fixed inset-0 bg-bg transition-opacity duration-[920ms] ease-out',
+            veilFading() ? 'pointer-events-none opacity-0' : 'opacity-100',
           ]}
         />
 
-        <Show when={phase() === 'failed'}>
-          <div class="maple-load-error fixed inset-0 z-1 flex flex-col items-center justify-center gap-6 px-6 text-center text-[var(--ink)]">
+        <Show when={activePhase() === 'failed'}>
+          <div class="maple-load-error fixed inset-0 z-1 flex flex-col items-center justify-center gap-6 px-6 text-center text-ink">
             <div role="alert">
               <div class="flex items-center justify-center gap-2.5 text-xl font-semibold">
-                <span aria-hidden="true" class="i-lucide-wifi-off shrink-0 text-[var(--accent)]" />
+                <span aria-hidden="true" class="i-lucide-wifi-off shrink-0 text-accent-ink" />
                 {t('fontLoadError')}
               </div>
-              <p class="mt-2 text-sm leading-relaxed text-[var(--muted)]">{t('fontLoadHint')}</p>
+              <p class="mt-2 text-sm leading-relaxed text-muted">{t('fontLoadHint')}</p>
             </div>
             <button
               type="button"
@@ -161,7 +183,7 @@ export function FontLoadingCurtain(): JSX.Element {
             <div
               class={[
                 'flex flex-col items-center gap-8 transition-opacity duration-[420ms] ease-out',
-                phase() === 'fadingOut' ? 'opacity-0' : 'opacity-100',
+                activePhase() === 'fadingOut' ? 'opacity-0' : 'opacity-100',
               ]}
             >
               <svg
@@ -192,16 +214,19 @@ export function FontLoadingCurtain(): JSX.Element {
 
               {/* Hairline real-progress bar and larger numeric readout */}
               <div class="flex w-[min(72vw,360px)] flex-col items-center gap-3.5">
-                <div class="h-[3px] w-full overflow-hidden rounded-full bg-[var(--border)]">
+                <div class="h-[3px] w-full overflow-hidden rounded-full bg-border">
                   <div
-                    class="h-full origin-left rounded-full bg-[var(--accent)]"
+                    class={[
+                      'h-full origin-left rounded-full bg-accent',
+                      { 'transition-transform duration-150 ease-out': isLocaleMode() },
+                    ]}
                     style={{
-                      transform: `scaleX(${Math.max(0.015, progress() / 100)})`,
+                      transform: `scaleX(${Math.max(0.015, activeProgress() / 100)})`,
                     }}
                   />
                 </div>
-                <span class="font-mono text-[16px] font-medium tracking-[0.04em] tabular-nums text-[var(--muted)] sm:text-[18px]">
-                  {progress()}%
+                <span class="font-mono text-base font-medium tracking-wide tabular-nums text-muted sm:text-lg">
+                  {activeProgress()}%
                 </span>
               </div>
             </div>
@@ -214,7 +239,7 @@ export function FontLoadingCurtain(): JSX.Element {
             <div
               ref={typedWrapRef}
               class={[
-                'origin-top-left whitespace-nowrap font-mono text-[clamp(2.4rem,10.5vw,7.8rem)] font-bold leading-[1.32] tracking-[-0.03em] text-[var(--ink)]',
+                'origin-top-left whitespace-nowrap font-mono text-[clamp(2.65rem,11.8vw,9.2rem)] font-bold leading-[1.32] text-ink',
                 { 'maple-flying-wordmark': phase() === 'flying' },
               ]}
               style={{
@@ -234,14 +259,16 @@ export function FontLoadingCurtain(): JSX.Element {
                   />
                 }
               >
-                {WORDMARK_CHARS.map((char, index) => (
-                  <span
-                    class="inline-block whitespace-pre will-change-transform"
-                    style={charStyle(index)}
-                  >
-                    {char}
-                  </span>
-                ))}
+                <For each={WORDMARK_CHARS} keyed={false}>
+                  {(char, index) => (
+                    <span
+                      class="inline-block whitespace-pre will-change-transform"
+                      style={charStyle(index)}
+                    >
+                      {char()}
+                    </span>
+                  )}
+                </For>
               </Show>
             </div>
           </div>

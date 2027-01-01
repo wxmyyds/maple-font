@@ -1,7 +1,10 @@
 import type { JSX } from '@solidjs/web'
-import { createEffect } from 'solid-js'
+import { createEffect, createSignal, onSettled } from 'solid-js'
 
+import HERO_CJK_GLYPHS from '../data/hero-cjk-glyphs.json'
 import type { Theme } from '../hooks/use-theme.tsx'
+
+const DESKTOP_MEDIA = '(min-width: 640px)'
 
 // Single-width Latin, digits, symbols, math operators, and Greek letters natively in Maple Mono VF.
 const LATIN_POOL = 'MapleMon0123456789@$%&QagilrZzfuy{}[]()<>/=+*?!#~'
@@ -13,24 +16,12 @@ interface CjkEntry {
   family: string
 }
 
-const CJK_POOL: readonly CjkEntry[] = [
-  ...['枫', '木', '等', '宽', '字', '体', '优', '美', '阅', '读', '轻', '松'].map((glyph) => ({
+const CJK_POOL: readonly CjkEntry[] = Object.entries(HERO_CJK_GLYPHS).flatMap(
+  ([region, glyphs]) => Array.from(glyphs, (glyph) => ({
     glyph,
-    family: '"Maple Mono CJK CN"',
+    family: `"Maple Mono CJK ${region}"`,
   })),
-  ...['楓', '體', '優', '閱', '讀', '輕', '鬆'].map((glyph) => ({
-    glyph,
-    family: '"Maple Mono CJK TC"',
-  })),
-  ...['あ', 'い', 'う', 'え', 'お', 'か', 'の', 'め', 'ゆ', 'る', 'ア', 'カ', 'サ', 'ノ', 'ネ', 'メ', 'プ', 'ル', '書', '読'].map((glyph) => ({
-    glyph,
-    family: '"Maple Mono CJK JP"',
-  })),
-  ...['아', '름', '다', '운', '글', '꼴', '은', '더', '읽', '기', '편', '해', '요'].map((glyph) => ({
-    glyph,
-    family: '"Maple Mono CJK KR"',
-  })),
-]
+)
 
 const ACCENT_GLYPHS = new Set([
   '@',
@@ -81,11 +72,23 @@ interface InteractiveGlyphBgProps {
 
 export function InteractiveGlyphBg(props: InteractiveGlyphBgProps): JSX.Element {
   let canvasRef: HTMLCanvasElement | undefined
+  const [isDesktop, setIsDesktop] = createSignal(false)
+
+  onSettled(() => {
+    if (typeof window === 'undefined') {
+      return
+    }
+    const mq = window.matchMedia(DESKTOP_MEDIA)
+    const sync = () => setIsDesktop(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  })
 
   createEffect(
-    () => props.theme,
-    (activeTheme) => {
-      if (typeof window === 'undefined' || !canvasRef) {
+    () => [props.theme, isDesktop()] as const,
+    ([activeTheme, desktop]) => {
+      if (typeof window === 'undefined' || !desktop || !canvasRef) {
         return
       }
       const canvas = canvasRef
@@ -309,7 +312,7 @@ export function InteractiveGlyphBg(props: InteractiveGlyphBgProps): JSX.Element 
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      class="pointer-events-none absolute inset-0 h-full w-full"
+      class="pointer-events-none absolute inset-0 hidden h-full w-full sm:block"
     />
   )
 }
