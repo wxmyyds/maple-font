@@ -23,6 +23,52 @@ VS_TEXT = 0xFE0E
 VS_EMOJI = 0xFE0F
 FAMILY = "Maple NF CN Emoji"
 POSTSCRIPT = "Maple-NF-CN-Emoji-SemiBold"
+VERTICAL_METRIC_PADDING = 1
+
+
+def _cover_vertical_metrics(font: TTFont) -> None:
+    """Keep line metrics large enough for every outline in the merged font."""
+    glyf = font.table("glyf")
+    bounds = []
+    for name in font.getGlyphOrder():
+        glyph = glyf[name]
+        if glyph.numberOfContours:
+            glyph.recalcBounds(glyf)
+            bounds.append((glyph.yMin, glyph.yMax))
+    if not bounds:
+        raise ValueError("Font has no non-empty glyphs")
+
+    min_y = min(y_min for y_min, _ in bounds)
+    max_y = max(y_max for _, y_max in bounds)
+    head = font.table("head")
+    head.yMin = min(head.yMin, min_y)
+    head.yMax = max(head.yMax, max_y)
+
+    hhea = font.table("hhea")
+    os2 = font.table("OS/2")
+    ascender = max(
+        max_y + VERTICAL_METRIC_PADDING,
+        hhea.ascent,
+        os2.sTypoAscender,
+        os2.usWinAscent,
+    )
+    descender = min(
+        min_y - VERTICAL_METRIC_PADDING,
+        hhea.descent,
+        os2.sTypoDescender,
+        -os2.usWinDescent,
+    )
+    if not -32768 <= descender < ascender <= 32767:
+        raise ValueError(
+            f"Merged glyph bounds exceed vertical metric limits: {min_y}..{max_y}"
+        )
+    win_descent = max(os2.usWinDescent, -descender)
+    if win_descent > 65535:
+        raise ValueError(f"Merged glyph descent exceeds Windows metric limits: {min_y}")
+    hhea.ascent = os2.sTypoAscender = ascender
+    hhea.descent = os2.sTypoDescender = descender
+    os2.usWinAscent = ascender
+    os2.usWinDescent = win_descent
 
 
 def emoji_sequences(path: Path) -> list[tuple[int, ...]]:
@@ -157,6 +203,7 @@ def build(base: Path, donor: Path, data: Path, output: Path) -> None:
         names = _copy_colors(font, emoji)
         options = _map_characters(font, emoji, names, emoji_sequences(data))
         _merge_sequences(font, emoji, names, options)
+        _cover_vertical_metrics(font)
         for name_id, value in {
             # Legacy style linking treats SemiBold as a separate regular face.
             1: f"{FAMILY} SemiBold",

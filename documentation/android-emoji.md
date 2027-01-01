@@ -8,7 +8,7 @@ monochrome outlines. An app can still choose to replace emoji itself.
 
 ## Building
 
-The `Android Emoji SemiBold` workflow runs on pushes to `mobile/android-emoji-600`.
+The `Android Emoji SemiBold` workflow runs on pushes to `mobile/emoji`.
 The branch builds static NF and CJK fonts without `--least-styles` because that
 option excludes SemiBold. Only the native upright `SemiBold` face is processed,
 checked and packaged. Download the `Maple-NF-CN-Emoji-SemiBold` artifact from

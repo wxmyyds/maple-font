@@ -2,7 +2,7 @@ name: Android Emoji SemiBold
 
 on:
   push:
-    branches: [mobile/android-emoji-600]
+    branches: [mobile/emoji]
   workflow_dispatch:
 
 permissions:

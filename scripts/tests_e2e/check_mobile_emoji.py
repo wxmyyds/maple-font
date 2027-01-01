@@ -66,6 +66,38 @@ def check(font_path: Path, data: Path) -> None:
         assert font["name"].getDebugName(6) == font_path.stem
         assert font["name"].getDebugName(16) == FAMILY
         assert font["name"].getDebugName(17) == "SemiBold"
+        glyph_bounds = []
+        glyf = font.table("glyf")
+        for name in font.getGlyphOrder():
+            glyph = glyf[name]
+            if glyph.numberOfContours:
+                glyph.recalcBounds(glyf)
+                glyph_bounds.append((glyph.yMin, glyph.yMax))
+        assert glyph_bounds
+        min_y = min(y_min for y_min, _ in glyph_bounds)
+        max_y = max(y_max for _, y_max in glyph_bounds)
+        head = font.table("head")
+        hhea = font.table("hhea")
+        os2 = font.table("OS/2")
+        assert head.yMin <= min_y and head.yMax >= max_y, (min_y, max_y)
+        assert hhea.descent <= min_y and hhea.ascent >= max_y, (
+            hhea.descent,
+            hhea.ascent,
+            min_y,
+            max_y,
+        )
+        assert os2.sTypoDescender <= min_y and os2.sTypoAscender >= max_y, (
+            os2.sTypoDescender,
+            os2.sTypoAscender,
+            min_y,
+            max_y,
+        )
+        assert os2.usWinDescent >= -min_y and os2.usWinAscent >= max_y, (
+            os2.usWinDescent,
+            os2.usWinAscent,
+            min_y,
+            max_y,
+        )
         colors = {font.getGlyphID(g) for g in font["COLR"].ColorLayers}
         assert colors and "CPAL" in font
         for char in "A#*0123456789中文\uf120":
